@@ -1,0 +1,22 @@
+# Demo with no key: `docker compose up`, then open http://127.0.0.1:3000
+# Real shops: copy .env.example to .env, set DEMO=0, CUAN_API_KEY and APP_PASSWORD, then `docker compose up -d`.
+services:
+  omnichannel:
+    build: .
+    image: cuan-omnichannel:0.1.0
+    restart: unless-stopped
+    ports:
+      # Bound to localhost on purpose. Put a TLS reverse proxy in front before exposing it.
+      - "127.0.0.1:3000:3000"
+    environment:
+      DEMO: ${DEMO:-1}
+      CUAN_API_KEY: ${CUAN_API_KEY:-}
+      CUAN_API_URL: ${CUAN_API_URL:-https://api.cuaninsight.com/v1}
+      APP_PASSWORD: ${APP_PASSWORD:-}
+      PUBLIC_URL: ${PUBLIC_URL:-}
+      PORT: "3000"
+      DATA_DIR: /data
+    volumes:
+      - omnichannel-data:/data
+volumes:
+  omnichannel-data:
