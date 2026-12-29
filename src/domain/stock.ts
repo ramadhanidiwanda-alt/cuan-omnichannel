@@ -12,7 +12,12 @@ export interface SkuRow {
   quantity: number;
   buffer: number;
   updated_at: string;
+  /** Imported stock only: when that number was true. null for stock typed in here. */
+  counted_at: string | null;
 }
+
+export interface SkuInput { sku: string; name: string; quantity: number; buffer: number }
+export interface MappingTarget { platform: Platform; shopId: string; productId: string; variantId: string; skuId: number }
 
 export interface MappingRow {
   platform: Platform;
@@ -42,22 +47,27 @@ export function listMappings(db: Db): MappingRow[] {
     ORDER BY s.sku, m.platform, m.shop_id`);
 }
 
-export function createSku(ctx: Ctx, input: { sku: string; name: string; quantity: number; buffer: number }): Result<{ id: number }> {
+export function createSku(ctx: Ctx, input: SkuInput): Result<{ id: number }> {
   const checked = validateSku(input);
   if (!checked.ok) return checked;
   const sku = input.sku.trim();
   const dup = one<{ id: number }>(ctx.db, 'SELECT id FROM skus WHERE upper(trim(sku)) = ?', normalizeSku(sku));
   if (dup) return { ok: false, error: 'SKU ini sudah ada.' };
   const id = transaction(ctx.db, () => {
-    run(ctx.db, 'INSERT INTO skus (sku, name, quantity, buffer, updated_at) VALUES (?, ?, ?, ?, ?)',
-      sku, input.name.trim(), input.quantity, input.buffer, nowIso(ctx));
-    const row = one<{ id: number }>(ctx.db, 'SELECT id FROM skus WHERE sku = ?', sku);
-    if (!row) throw new Error('sku insert failed');
-    recordEdit(ctx, row.id, 'created', 0, input.quantity);
+    const created = insertSku(ctx, input, null);
     logActivity(ctx, 'info', `SKU ${sku} dibuat dengan stok ${input.quantity}.`);
-    return row.id;
+    return created;
   });
   return { ok: true, id };
+}
+
+/** Adds a checked, new SKU and its first stock number. Must run inside a transaction. */
+export function insertSku(ctx: Ctx, input: SkuInput, countedAt: string | null): number {
+  const row = one<{ id: number }>(ctx.db, 'INSERT INTO skus (sku, name, quantity, buffer, updated_at, counted_at) VALUES (?, ?, ?, ?, ?, ?) RETURNING id',
+    input.sku.trim(), input.name.trim(), input.quantity, input.buffer, nowIso(ctx), countedAt);
+  if (!row) throw new Error('sku insert failed');
+  recordEdit(ctx, row.id, 'created', 0, input.quantity);
+  return row.id;
 }
 
 /**
@@ -137,26 +147,68 @@ export function suggestMappings(db: Db): Array<{ platform: Platform; shop_id: st
  * Confirms a mapping chosen by the seller. Orders that arrived before the mapping are applied now,
  * and the new stock for the SKU is queued to the mapped variant.
  */
-export function confirmMapping(ctx: Ctx, target: { platform: Platform; shopId: string; productId: string; variantId: string; skuId: number }): Result {
-  const sku = getSku(ctx.db, target.skuId);
-  if (!sku) return { ok: false, error: 'SKU tidak ditemukan.' };
-  const variant = one<{ product_name: string; variant_name: string | null }>(ctx.db,
-    'SELECT product_name, variant_name FROM variants WHERE platform = ? AND shop_id = ? AND product_id = ? AND variant_id = ?',
-    target.platform, target.shopId, target.productId, target.variantId);
-  if (!variant) return { ok: false, error: 'Varian belum dimuat. Muat ulang produk toko dulu.' };
-  const existing = one<{ sku_id: number }>(ctx.db,
-    'SELECT sku_id FROM mappings WHERE platform = ? AND shop_id = ? AND product_id = ? AND variant_id = ?',
-    target.platform, target.shopId, target.productId, target.variantId);
-  if (existing) return { ok: false, error: 'Varian ini sudah dipasangkan ke SKU lain.' };
+export function confirmMapping(ctx: Ctx, target: MappingTarget): Result {
+  const checked = checkMapping(ctx.db, target);
+  if (!checked.ok) return checked;
+  const { sku, variant } = checked;
 
   transaction(ctx.db, () => {
-    run(ctx.db, 'INSERT INTO mappings (platform, shop_id, product_id, variant_id, sku_id, created_at) VALUES (?, ?, ?, ?, ?, ?)',
-      target.platform, target.shopId, target.productId, target.variantId, target.skuId, nowIso(ctx));
+    insertMapping(ctx, target);
     logActivity(ctx, 'info', `${sku.sku} dipasangkan ke ${variant.product_name}${variant.variant_name ? ` (${variant.variant_name})` : ''} di ${platformLabel(target.platform)}.`);
     const touched = applyPendingLinesForTarget(ctx, target.platform, target.shopId, target.productId, target.variantId);
     for (const skuId of new Set([target.skuId, ...touched])) enqueueStockForSku(ctx, skuId);
   });
   return { ok: true };
+}
+
+/**
+ * Confirms many mappings the seller has reviewed, all in one transaction. One that is no longer possible is left out and
+ * counted as refused. Waiting orders are applied after every mapping is in, and each SKU is queued once.
+ */
+export function confirmMappings(ctx: Ctx, targets: MappingTarget[]): { done: number; refused: number } {
+  return transaction(ctx.db, () => {
+    const added = new Set<string>();
+    const touched = new Set<number>();
+    for (const target of targets) {
+      if (!checkMapping(ctx.db, target).ok) continue;
+      insertMapping(ctx, target);
+      added.add(JSON.stringify([target.platform, target.shopId, target.productId, target.variantId]));
+      touched.add(target.skuId);
+    }
+    const orders = new Map<string, { platform: Platform; shop_id: string; order_id: string }>();
+    if (added.size > 0) {
+      for (const line of all<{ platform: Platform; shop_id: string; order_id: string; product_id: string; variant_id: string }>(ctx.db,
+        'SELECT DISTINCT platform, shop_id, order_id, product_id, variant_id FROM order_lines WHERE product_id IS NOT NULL AND variant_id IS NOT NULL')) {
+        if (!added.has(JSON.stringify([line.platform, line.shop_id, line.product_id, line.variant_id]))) continue;
+        orders.set(JSON.stringify([line.platform, line.shop_id, line.order_id]), line);
+      }
+    }
+    for (const o of orders.values()) {
+      for (const skuId of reconcileOrderStock(ctx, o.platform, o.shop_id, o.order_id)) touched.add(skuId);
+    }
+    for (const skuId of touched) enqueueStockForSku(ctx, skuId);
+    if (added.size > 0) logActivity(ctx, 'info', `Impor: ${added.size} produk toko dipasangkan ke SKU.`);
+    return { done: added.size, refused: targets.length - added.size };
+  });
+}
+
+function insertMapping(ctx: Ctx, target: MappingTarget): void {
+  run(ctx.db, 'INSERT INTO mappings (platform, shop_id, product_id, variant_id, sku_id, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+    target.platform, target.shopId, target.productId, target.variantId, target.skuId, nowIso(ctx));
+}
+
+function checkMapping(db: Db, target: MappingTarget): Result<{ sku: SkuRow; variant: { product_name: string; variant_name: string | null } }> {
+  const sku = getSku(db, target.skuId);
+  if (!sku) return { ok: false, error: 'SKU tidak ditemukan.' };
+  const variant = one<{ product_name: string; variant_name: string | null }>(db,
+    'SELECT product_name, variant_name FROM variants WHERE platform = ? AND shop_id = ? AND product_id = ? AND variant_id = ?',
+    target.platform, target.shopId, target.productId, target.variantId);
+  if (!variant) return { ok: false, error: 'Varian belum dimuat. Muat ulang produk toko dulu.' };
+  const existing = one<{ sku_id: number }>(db,
+    'SELECT sku_id FROM mappings WHERE platform = ? AND shop_id = ? AND product_id = ? AND variant_id = ?',
+    target.platform, target.shopId, target.productId, target.variantId);
+  if (existing) return { ok: false, error: 'Varian ini sudah dipasangkan ke SKU lain.' };
+  return { ok: true, sku, variant };
 }
 
 export function removeMapping(ctx: Ctx, target: { platform: Platform; shopId: string; productId: string; variantId: string }): Result {
@@ -182,13 +234,14 @@ export function itemKey(productId: string, variantId: string): string {
  * net counted quantity becomes the ordered quantity while the order is a real one (stockEffect), and zero when
  * it is cancelled or when the item was removed. Only the difference moves stock, so repeating this call, or
  * running it on events that arrive out of order, cannot lower or restore stock twice.
- * A counted item stays with the SKU it was counted on. Must run inside a transaction.
+ * A counted item stays with the SKU it was counted on. An item that was already in an imported stock number starts from
+ * that quantity (a baseline row), so only what changes afterwards moves stock. Must run inside a transaction.
  * Returns the SKU ids whose stock changed.
  */
 export function reconcileOrderStock(ctx: Ctx, platform: Platform, shopId: string, orderId: string): Set<number> {
   const touched = new Set<number>();
-  const order = one<OrderState>(ctx.db,
-    'SELECT platform, status, platform_status FROM orders WHERE platform = ? AND shop_id = ? AND order_id = ?', platform, shopId, orderId);
+  const order = one<OrderState & OrderMoments>(ctx.db,
+    'SELECT platform, status, platform_status, created_at, source_updated_at, paid_at FROM orders WHERE platform = ? AND shop_id = ? AND order_id = ?', platform, shopId, orderId);
   // Recorded as existing before the connection: never moves stock.
   if (!order || stockBaselineExists(ctx.db, platform, shopId, orderId)) return touched;
   const effect = stockEffect(order);
@@ -200,13 +253,14 @@ export function reconcileOrderStock(ctx: Ctx, platform: Platform, shopId: string
   // An active order without any item is an incomplete answer, not a removal of everything.
   if (active && lines.length === 0) return touched;
 
-  const items = new Map<string, { ordered: number; name: string; mapped: number | null }>();
+  const items = new Map<string, { ordered: number; listed: number; name: string; mapped: number | null }>();
   for (const line of lines) {
     if (line.product_id === null || line.variant_id === null) continue;
     const key = itemKey(line.product_id, line.variant_id);
     const item = items.get(key) ?? {
-      ordered: 0, name: line.name, mapped: mappingFor(ctx.db, platform, shopId, line.product_id, line.variant_id)?.sku_id ?? null,
+      ordered: 0, listed: 0, name: line.name, mapped: mappingFor(ctx.db, platform, shopId, line.product_id, line.variant_id)?.sku_id ?? null,
     };
+    item.listed += line.quantity;
     if (active) item.ordered += line.quantity;
     items.set(key, item);
   }
@@ -215,10 +269,19 @@ export function reconcileOrderStock(ctx: Ctx, platform: Platform, shopId: string
     'SELECT item_key, kind, seq, sku_id, quantity FROM stock_movements WHERE platform = ? AND shop_id = ? AND order_id = ? ORDER BY id',
     platform, shopId, orderId)) {
     const c = counted.get(m.item_key) ?? { net: 0, seq: 0, skuId: null };
-    c.net += m.kind === 'sale' ? m.quantity : -m.quantity;
+    c.net += m.kind === 'restore' ? -m.quantity : m.quantity;
     c.seq = Math.max(c.seq, m.seq);
     c.skuId = m.sku_id;
     counted.set(m.item_key, c);
+  }
+
+  for (const [key, item] of items) {
+    if (counted.has(key) || item.mapped === null) continue;
+    const countedAt = getSku(ctx.db, item.mapped)?.counted_at ?? null;
+    if (countedAt === null || !madeBefore(order, countedAt)) continue;
+    const net = takenAt(ctx.db, platform, shopId, orderId, active, order.paid_at, countedAt) ? item.listed : 0;
+    insertMovement(ctx, platform, shopId, orderId, key, 'baseline', 0, item.mapped, net);
+    counted.set(key, { net, seq: 0, skuId: item.mapped });
   }
 
   for (const key of new Set([...items.keys(), ...counted.keys()])) {
@@ -251,10 +314,35 @@ export function applyPendingLinesForTarget(ctx: Ctx, platform: Platform, shopId:
   return touched;
 }
 
+interface OrderMoments { created_at: string | null; source_updated_at: string | null; paid_at: string | null }
+
+/** Without a creation time, the last update says the order existed by then. */
+function madeBefore(order: OrderMoments, moment: string): boolean {
+  const at = order.created_at ?? order.source_updated_at;
+  return at !== null && Date.parse(at) <= Date.parse(moment);
+}
+
+/**
+ * Whether an order made before that moment was taking its items then, as far as its recorded statuses tell. A cancellation
+ * that came later means it was. A Scalev order can wait as a draft for days, so it needs proof that it was confirmed by then:
+ * a recorded status or its payment. Without proof (cash on delivery, first read later) it is taken off now, because a stock
+ * number that is too low is safer than one that sells goods twice.
+ */
+function takenAt(db: Db, platform: Platform, shopId: string, orderId: string, active: boolean, paidAt: string | null, moment: string): boolean {
+  const events = all<{ status: string; at: string }>(db,
+    'SELECT status, at FROM order_status_events WHERE platform = ? AND shop_id = ? AND order_id = ?', platform, shopId, orderId);
+  const before = events.filter((e) => Date.parse(e.at) <= Date.parse(moment)).map((e) => e.status);
+  if (before.includes('cancelled')) return false;
+  // First seen when it was already cancelled: nobody knows since when, so nothing is given back.
+  const seen = active || events.some((e) => e.status !== 'cancelled');
+  if (platform !== 'scalev') return seen;
+  return before.some((status) => status !== 'other') || (seen && paidAt !== null && Date.parse(paidAt) <= Date.parse(moment));
+}
+
 /** True when the order existed before the shop was connected. */
 export function stockBaselineExists(db: Db, platform: Platform, shopId: string, orderId: string): boolean {
   return one<{ id: number }>(db,
-    "SELECT id FROM stock_movements WHERE platform = ? AND shop_id = ? AND order_id = ? AND kind = 'baseline'",
+    "SELECT id FROM stock_movements WHERE platform = ? AND shop_id = ? AND order_id = ? AND kind = 'baseline' AND item_key = ''",
     platform, shopId, orderId) !== undefined;
 }
 
@@ -271,7 +359,7 @@ function mappingFor(db: Db, platform: Platform, shopId: string, productId: strin
     platform, shopId, productId, variantId);
 }
 
-function validateSku(input: { sku: string; name: string; quantity: number; buffer: number }): Result {
+export function validateSku(input: SkuInput): Result {
   const sku = input.sku.trim();
   if (sku.length < 1 || sku.length > 64) return { ok: false, error: 'SKU wajib diisi, maksimal 64 karakter.' };
   if (input.name.trim().length < 1 || input.name.trim().length > 120) return { ok: false, error: 'Nama wajib diisi, maksimal 120 karakter.' };
