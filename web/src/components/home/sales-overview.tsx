@@ -1,5 +1,5 @@
 import { ChartCard, LineChart, StatTile } from "@/components/charts"
-import { changeRatio, isKnownDay, ReportState, TileGrid } from "@/components/reports/parts"
+import { changeRatio, isKnownDay, QualityNote, ReportState, TileGrid } from "@/components/reports/parts"
 import type { HomeData } from "@/lib/api"
 import { addDays, dayLabel, dayLabelLong, number, percent, rupiah, rupiahShort, shopKey, shortShopName, wibToday } from "@/lib/format"
 import { ALL_SHOPS, type ReportScope } from "@/lib/report-scope"
@@ -20,7 +20,8 @@ export default function SalesOverview({ scope, home, half }: { scope: ReportScop
 function Figures({ data, scope, home, half, moneyQuery }: { data: OverviewReport; scope: ReportScope; home: HomeData; half?: boolean; moneyQuery: string }) {
   const withMoney = scope.shops.filter((s) => s.caps.includes("finance"))
   const hasMoney = withMoney.length > 0
-  const finance = useReport<FinanceReport>("finance", hasMoney ? moneyQuery : null).data
+  const money = useReport<FinanceReport>("finance", hasMoney ? moneyQuery : null)
+  const finance = money.data
   const mine = home.shops.filter((s) => scope.shops.some((x) => shopKey(x) === shopKey(s)))
   const ready = mine.reduce((sum, s) => sum + s.ready, 0)
   const late = mine.reduce((sum, s) => sum + s.due.late, 0)
@@ -36,8 +37,11 @@ function Figures({ data, scope, home, half, moneyQuery }: { data: OverviewReport
   const report = `/laporan?toko=${encodeURIComponent(scope.key || ALL_SHOPS)}`
   // "Not settled yet" is a sum over orders whose money data was read; before the first read it would be 0 by mistake.
   const moneyRead = finance !== undefined && finance.sync.lastOkAt !== null
+  const moneyMissing = finance?.sync.state === "failed" ? "Data uang gagal dimuat dari toko" : finance?.sync.state === "running" ? "Data uang sedang dimuat"
+    : finance ? "Data uang belum pernah dimuat" : money.error ? "Laporan uang belum bisa dibaca" : "Sedang memuat…"
   return (
     <div className="space-y-5">
+      <QualityNote quality={quality} from={data.period.from} />
       <TileGrid className={half ? "xl:grid-cols-2" : undefined}>
         <StatTile label="Omzet hari ini" value={now && at(-1) ? rupiah(now.sales) : UNKNOWN} note={yesterday && at(-2) ? `Kemarin seharian ${rupiah(yesterday.sales)}` : undefined} href={report} />
         <StatTile label="Pesanan hari ini" value={now && at(-1) ? number(now.orders) : UNKNOWN} note={yesterday && at(-2) ? `Kemarin seharian ${number(yesterday.orders)}` : undefined} href={report} />
@@ -47,7 +51,7 @@ function Figures({ data, scope, home, half, moneyQuery }: { data: OverviewReport
             {!readyKnown ? (ready > 0 ? "Pesanan sebagian toko belum dimuat" : "Pesanan belum dimuat") : late ? null : "Tidak ada yang lewat batas"}
           </>} />
         <StatTile label="Uang belum cair" value={!hasMoney ? "Belum tersedia" : moneyRead ? rupiah(finance.cash.unsettled) : UNKNOWN}
-          note={!hasMoney ? "Toko ini belum memberi data uang" : moneyRead ? (withMoney.length < scope.shops.length ? `Hanya dari ${withMoney.map((s) => shortShopName(s, scope.shops)).join(", ")}` : "Masih ditahan platform") : "Data uang belum dimuat"} href={hasMoney ? `/laporan/keuangan?toko=${encodeURIComponent(scope.key || ALL_SHOPS)}` : undefined} />
+          note={!hasMoney ? "Toko ini belum memberi data uang" : moneyRead ? (withMoney.length < scope.shops.length ? `Hanya dari ${withMoney.map((s) => shortShopName(s, scope.shops)).join(", ")}` : "Masih ditahan platform") : moneyMissing} href={hasMoney ? `/laporan/keuangan?toko=${encodeURIComponent(scope.key || ALL_SHOPS)}` : undefined} />
       </TileGrid>
       <ChartCard
         title={`Omzet ${DAYS} hari`}

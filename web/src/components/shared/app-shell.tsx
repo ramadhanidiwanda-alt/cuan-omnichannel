@@ -139,7 +139,7 @@ export function AppShell({ session }: { session: Session }) {
         <SidebarFooter className="gap-1 px-3 pb-4">
           <Link to="/sinkronisasi" className="block rounded-lg border-t border-sidebar-border px-2.5 pt-3 pb-1 outline-none hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-sidebar-ring">
             <span className="flex items-center gap-2 text-[13px] font-semibold text-foreground">
-              <span aria-hidden className={cn("size-2 shrink-0 rounded-full", session.sendOn ? "bg-ok" : "bg-[#e0892b]")} />{session.sendOn ? "Kirim ke toko aktif" : "Mode uji menyala"}
+              <span aria-hidden className={cn("size-2 shrink-0 rounded-full", session.sendOn ? "bg-ok" : "bg-chart-2")} />{session.sendOn ? "Kirim ke toko aktif" : "Mode uji menyala"}
             </span>
             <span className="mt-0.5 block text-[13px] text-muted-foreground">{session.sendOn ? (session.demo ? "Perubahan masuk ke toko contoh." : "Perubahan masuk ke toko asli.") : "Perubahan hanya dicatat, belum dikirim ke toko."}</span>
           </Link>
