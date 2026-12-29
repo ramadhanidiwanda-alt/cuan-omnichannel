@@ -43,7 +43,7 @@ function Operations({ data }: { data: OperationsReport }) {
       <div className="overflow-hidden rounded-lg border *:border-b-0">
         <Strip tone="neutral">
           {data.measuredFrom
-            ? <>Waktu kirim diukur sejak {time(data.measuredFrom)}. Pesanan yang dikirim sebelum itu tidak diketahui waktu kirimnya.</>
+            ? <>Waktu kirim baru diukur sejak {time(data.measuredFrom)}.</>
             : <>Waktu kirim belum diukur. Pengukuran dimulai saat ada pesanan yang berubah status.</>}
         </Strip>
       </div>
@@ -60,7 +60,7 @@ function Operations({ data }: { data: OperationsReport }) {
           note={cancelRate.before === null ? "periode sebelumnya belum diketahui" : `sebelumnya ${percent(cancelRate.before)}`} />
       </TileGrid>
 
-      <ChartCard title="Pesanan per hari" description={shippedKnown ? "Pesanan masuk, dibatalkan dan dikirim. Garis Dikirim mulai dari hari pengukuran." : "Pesanan masuk dan dibatalkan. Jumlah yang dikirim belum diketahui."}
+      <ChartCard title="Pesanan per hari" description={shippedKnown ? undefined : "Jumlah yang dikirim belum diketahui."}
         empty={data.days.some((d) => d.orders || d.cancelled || d.shipped) ? null : "Belum ada pesanan di periode ini."}
         table={{ head: ["Hari", "Masuk", "Dibatalkan", "Dikirim"], numeric: [1, 2, 3],
           rows: data.days.map((d, i) => [dayLabel(d.date), cell(read[i] ? d.orders : null), cell(read[i] ? d.cancelled : null), cell(shipped[i] ?? null)]) }}>
@@ -76,7 +76,7 @@ function Operations({ data }: { data: OperationsReport }) {
         <ChartCard title="Kirim tepat waktu" empty={measured ? null : "Belum ada pesanan yang waktu kirimnya terukur di periode ini."}>
           <Radial label="Kirim tepat waktu" value={measured ? onTime.onTime / measured : null} note="tepat waktu" />
         </ChartCard>
-        <ChartCard className="lg:col-span-2" title="Tepat waktu dan terlambat" description="Menurut hari pesanan dibuat, hanya pesanan yang waktu kirimnya terukur."
+        <ChartCard className="lg:col-span-2" title="Tepat waktu dan terlambat" info="Menurut hari pesanan dibuat, hanya pesanan yang waktu kirimnya terukur."
           empty={measured ? null : "Belum ada pesanan yang waktu kirimnya terukur di periode ini."}
           table={{ head: ["Hari", "Tepat waktu", "Terlambat"], numeric: [1, 2], rows: data.days.map((d, i) => [dayLabel(d.date), cell(timed[i] ? d.onTime : null), cell(timed[i] ? d.late : null)]) }}>
           <ColumnChart label="Pesanan tepat waktu dan terlambat" x={data.days.map((d) => d.date)} xLabel={dayLabel} format={number}
@@ -85,11 +85,11 @@ function Operations({ data }: { data: OperationsReport }) {
       </div>
 
       <div className="grid gap-5 lg:grid-cols-2 *:min-w-0">
-        <ChartCard title="Status sekarang" description="Status terakhir dari pesanan di periode ini." empty={statuses.length ? null : "Belum ada pesanan di periode ini."}
+        <ChartCard title="Status sekarang" empty={statuses.length ? null : "Belum ada pesanan di periode ini."}
           table={{ head: ["Status", "Pesanan"], numeric: [1], rows: statuses.map((s) => [s.name, number(s.value)]) }}>
           <BarList label="Pesanan menurut status" format={number} rows={statuses} />
         </ChartCard>
-        <ChartCard title="Kurir" description="Jumlah pesanan per kurir." empty={carriers.length ? null : "Belum ada pesanan dengan kurir di periode ini."}
+        <ChartCard title="Kurir" empty={carriers.length ? null : "Belum ada pesanan dengan kurir di periode ini."}
           table={{ head: ["Kurir", "Pesanan"], numeric: [1], rows: carriers.map((c) => [c.name, number(c.value)]) }}>
           <Donut label="Pesanan menurut kurir" format={number} parts={carriers} center={{ value: number(carriers.reduce((sum, c) => sum + c.value, 0)), note: "pesanan" }} />
         </ChartCard>

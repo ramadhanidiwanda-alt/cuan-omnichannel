@@ -17,6 +17,7 @@ import {
   connectShops, getSyncState, handleWebhookEvent, listShops, refreshOrder, scopeOrders, scopeProducts, shopCaps, syncOrders,
   syncProducts, unreadOrders, webhookSecret,
 } from '../domain/sync.ts';
+import { chatTemplates, noteWaiting, orderCard, productCard, saveChatTemplates, waitingChats } from '../domain/chat.ts';
 import { syncAffiliate } from '../domain/affiliate-sync.ts';
 import { addExpense, costsData, removeExpense, removeSkuCost, setFeeRate, setSkuCost } from '../domain/costs.ts';
 import { applyPairs, applySkus, checkPairs, checkSkus } from '../domain/import.ts';
@@ -69,6 +70,8 @@ export async function readApi(ctx: Ctx, path: string, query: URLSearchParams): P
   if (path === '/api/queue') return ok({ rows: listOutbox(ctx.db, 200).map(queueView), counts: outboxCounts(ctx.db) });
   if (path === '/api/activity') return ok({ rows: recentActivity(ctx, 200) });
   if (path === '/api/costs') return ok(costsData(ctx));
+  if (path === '/api/chat/waiting') return ok({ shops: await waitingChats(ctx) });
+  if (path === '/api/chat/templates') return ok({ templates: chatTemplates(ctx) });
   const named = /^\/api\/reports\/(overview|sales|finance|stock|operations|affiliate)$/.exec(path);
   if (named) return report(ctx, named[1] ?? '', query);
 
@@ -264,7 +267,10 @@ async function chat(ctx: Ctx, platform: Platform, shopId: string, query: URLSear
   const caps = shopCaps(ctx.db, platform, shopId);
   if (!caps.has('chat')) return refuse('Chat toko ini tidak bisa dibaca lewat API.', 409);
   try {
-    const page = await ctx.api.listConversations(platform, shopId, cursorOf(query));
+    const cursor = cursorOf(query);
+    const began = ctx.clock().getTime();
+    const page = await ctx.api.listConversations(platform, shopId, cursor);
+    if (cursor === null) noteWaiting(ctx, platform, shopId, page, began);
     return ok({ conversations: page.conversations, nextCursor: page.nextCursor, canReply: caps.has('chat_reply'), readAt: ctx.clock().toISOString() });
   } catch (error) {
     return apiFailure(error);
@@ -276,12 +282,8 @@ async function chatMessages(ctx: Ctx, platform: Platform, shopId: string, conver
   if (!shopCaps(ctx.db, platform, shopId).has('chat')) return refuse('Chat toko ini tidak bisa dibaca lewat API.', 409);
   try {
     const page = await ctx.api.listMessages(platform, shopId, conversationId, cursorOf(query));
-    // A card can name an order that is not stored here; only a stored one gets a link.
-    const messages = page.messages.map((m) => ({
-      ...m, orderKnown: m.orderId !== null && orderStatus(ctx, platform, shopId, m.orderId) !== null,
-      productName: m.productId === null ? null : one<{ name: string }>(ctx.db,
-        'SELECT product_name AS name FROM variants WHERE platform = ? AND shop_id = ? AND product_id = ? LIMIT 1', platform, shopId, m.productId)?.name ?? null,
-    }));
+    // A card can name an order or product that is not stored here; only a stored one gets a link and details.
+    const messages = page.messages.map((m) => ({ ...m, order: orderCard(ctx, platform, shopId, m.orderId), product: productCard(ctx, platform, shopId, m.productId) }));
     return ok({ messages, nextCursor: page.nextCursor, reply: openReply(ctx, platform, shopId, conversationId) });
   } catch (error) {
     return apiFailure(error);
@@ -401,6 +403,11 @@ export async function writeApi(ctx: Ctx, demo: DemoApi | null, path: string, bod
     setSendEnabled(ctx, body.on);
     if (body.on) background(ctx, dispatchDue(ctx));
     return ok({ message: body.on ? 'Kirim ke toko diaktifkan.' : 'Kirim ke toko dimatikan. Perubahan hanya dicatat.' });
+  }
+
+  if (path === '/api/chat/templates') {
+    const saved = saveChatTemplates(ctx, body.templates, body.was);
+    return saved.ok ? ok({ message: 'Balasan siap pakai disimpan.' }) : refuse(saved.error);
   }
 
   if (path === '/api/skus') {

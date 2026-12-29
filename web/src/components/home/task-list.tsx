@@ -51,7 +51,7 @@ function tasksOf(data: HomeData, sendOn: boolean): Task[] {
     note: "Tambah stoknya, atau biarkan kosong di toko.", to: "/stok?filter=menipis",
   })
   if (data.unmapped) tasks.push({ key: "unmapped", count: data.unmapped, title: "Produk belum dipasangkan", note: "Stoknya belum ikut diatur dari sini.", to: "/produk?belum=1" })
-  if (pending && !sendOn) tasks.push({ key: "pending", count: pending, title: "Perubahan belum dikirim ke toko", note: "Mode uji sedang aktif, jadi perubahan hanya dicatat.", to: "/sinkronisasi?tab=menunggu" })
+  if (pending && !sendOn) tasks.push({ key: "pending", count: pending, title: "Perubahan belum dikirim ke toko", note: "Baru dicatat. Nyalakan pengiriman untuk mengirimnya.", to: "/sinkronisasi?tab=menunggu" })
   return tasks
 }
 
@@ -64,7 +64,7 @@ export function TaskList({ data, sendOn, className }: { data: HomeData; sendOn: 
   // One hidden row would cost as much room as the button.
   const shown = all || tasks.length <= FEW + 1 ? tasks : tasks.slice(0, FEW)
   return (
-    <HomeCard title="Kerjakan dulu" note={tasks.length ? "Dari semua toko, yang paling mendesak di atas." : undefined} className={className}>
+    <HomeCard title="Kerjakan dulu" className={className}>
       {tasks.length ? <>
         <ol className="divide-y">
           {shown.map((t) => (

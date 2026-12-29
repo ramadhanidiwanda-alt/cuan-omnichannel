@@ -34,7 +34,7 @@ export function ShopsPage() {
   return (
     <Workspace
       title="Toko"
-      description="Untuk menambah toko, sambungkan dulu di Cuan Insight (app.cuaninsight.com), lalu muat ulang daftarnya."
+      description="Tambah toko lewat app.cuaninsight.com, lalu muat ulang daftarnya."
       actions={<Button variant="outline" onClick={() => refresh.mutate()} disabled={loading}>{loading ? <Spinner /> : <RefreshCwIcon />} Muat ulang daftar toko</Button>}
       top={<>
         {query.error ? <LoadError error={query.error} retry={() => void query.refetch()} title="Daftar toko belum bisa dimuat" /> : null}

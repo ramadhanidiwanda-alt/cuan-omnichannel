@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { InfoIcon, MessageCircleIcon, RefreshCwIcon, StoreIcon } from "lucide-react"
+import { MessageCircleIcon, RefreshCwIcon, StoreIcon } from "lucide-react"
 import { Link, useNavigate, useSearchParams } from "react-router"
 
 import { ConversationList } from "@/components/chat/conversation-list"
@@ -12,8 +12,8 @@ import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
 import { useWide } from "@/hooks/use-wide"
 import { shopApi, type ChatData, type Shop } from "@/lib/api"
-import { ago, chatPath, shopKey, shopName, shortShopName } from "@/lib/format"
-import { usePages, useSession } from "@/lib/queries"
+import { ago, chatPath, number, shopKey, shortShopName } from "@/lib/format"
+import { useChatWaiting, usePages, useSession } from "@/lib/queries"
 import { useOpenRow } from "@/lib/use-panel"
 import { useSelectedShop } from "@/lib/use-shop"
 
@@ -24,7 +24,7 @@ export function ChatPage() {
       <PlainPage title="Chat">
         {!query.data ? (query.error ? <LoadError error={query.error} retry={() => void query.refetch()} /> : <LoadingRows />) : query.data.loading ? <LoadingRows /> : (
           <EmptyState icon={StoreIcon} title="Belum ada toko yang chatnya bisa dibaca" action={<Button asChild><Link to="/toko">Buka halaman Toko</Link></Button>}>
-            Chat tersedia untuk TikTok Shop. Kalau tokonya sudah tersambung, sambungkan ulang di Cuan Insight (app.cuaninsight.com) supaya izin chatnya ikut, lalu muat ulang daftar toko.
+            Chat tersedia untuk TikTok Shop. Kalau tokonya sudah tersambung, sambungkan ulang di app.cuaninsight.com, lalu muat ulang daftar toko.
           </EmptyState>
         )}
       </PlainPage>
@@ -51,14 +51,16 @@ function ShopChat({ shop, shops, all, onShop }: { shop: Shop; shops: Shop[]; all
   const current = useOpenRow("chat", opened, rows[0]?.conversationId ?? null)
   const open = conversations.find((c) => c.conversationId === current)
   const base = `/chat?toko=${encodeURIComponent(shopKey(shop))}`
-  const without = all.filter((s) => !s.caps.includes("chat"))
+  // Buyers of these shops write too, so the seller must know that their chats are not here.
+  const elsewhere = all.filter((s) => !s.caps.includes("chat"))
+  const counts = new Map(useChatWaiting().data?.shops.flatMap((s) => (s.count === null ? [[shopKey(s), "?"]] : s.count ? [[shopKey(s), `${number(s.count)}${s.more ? "+" : ""}`]] : [])))
 
   return (
     <Workspace
       title="Chat"
-      description={`${shopName(shop)}${sendOn ? "" : ". Mode uji: balasan hanya dicatat."}`}
+      description={shops.length === 1 ? shortShopName(shop, shops) : undefined}
       actions={<>
-        <ShopPicker shops={shops} value={shop} onChange={onShop} />
+        <ShopPicker shops={shops} value={shop} onChange={onShop} counts={counts} />
         <div className="flex items-center gap-2 text-xs text-muted-foreground">
           <span className="whitespace-nowrap">{list.isFetching ? "Sedang memuat…" : pages?.[0] ? `Dimuat ${ago(pages[0].readAt)}` : "Belum dimuat"}</span>
           <Button variant="outline" aria-label="Muat ulang" disabled={list.isFetching} onClick={() => void list.refetch()}>{list.isFetching ? <Spinner /> : <RefreshCwIcon />} <span className="hidden sm:inline">Muat ulang</span></Button>
@@ -66,7 +68,7 @@ function ShopChat({ shop, shops, all, onShop }: { shop: Shop; shops: Shop[]; all
       </>}
       top={<>
         {list.error ? <LoadError title={pages ? "Chat terbaru belum bisa dimuat" : "Chat belum bisa dimuat"} error={list.error} retry={() => void list.refetch()} /> : null}
-        {without.length ? <Strip tone="neutral" icon={InfoIcon}>Chat {without.map((s) => shortShopName(s, all)).join(" dan ")} tidak tersedia di sini. Balas lewat aplikasi penjualnya.</Strip> : null}
+        {elsewhere.length ? <Strip tone="neutral">Chat {elsewhere.map((s) => shortShopName(s, all)).join(" dan ")} dibalas di aplikasi penjualnya.</Strip> : null}
       </>}
       toolbar={conversations.length ? (
         <Segments label="Saring percakapan" value={show} onChange={setShow}

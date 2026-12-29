@@ -42,13 +42,10 @@ export function useTabLink() {
 /** False for a day before the first complete one: its zero means "not read", not "nothing sold". */
 export const isKnownDay = (date: string, quality: Quality) => quality.dataFrom !== null && date >= quality.dataFrom
 
-export function SalesNote() {
-  return (
-    <p className="text-[13px] text-muted-foreground">
-      Omzet = harga barang × jumlah, dari pesanan yang dibuat di periode ini. Pesanan yang belum dibayar atau dibatalkan tidak dihitung. Hari mengikuti WIB.
-    </p>
-  )
-}
+/** What counts as sales, for the (i) next to the first sales figure of a page. */
+export const SALES_INFO = "Harga barang × jumlah, dari pesanan yang dibuat di periode ini. Pesanan yang belum dibayar atau dibatalkan tidak dihitung. Hari mengikuti WIB."
+/** The first and last column of a weekly chart look low without being low. Said once per page. */
+export const PART_WEEKS = "Minggu pertama dan terakhir bisa tidak penuh."
 
 function Note({ tone, icon: Icon, children }: { tone: "info" | "warn" | "bad"; icon: typeof InfoIcon; children: ReactNode }) {
   const look = { info: "bg-info-soft text-info", warn: "bg-warn-soft text-warn", bad: "bg-bad-soft text-bad" }[tone]

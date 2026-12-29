@@ -11,7 +11,7 @@ import { SalesTab } from "@/components/reports/sales"
 import { StockTab } from "@/components/reports/stock"
 import { ShopSwitch } from "@/components/shared/controls"
 import { EmptyState, LoadError, LoadingRows } from "@/components/shared/page"
-import { ScopeHeading, SEPARATE_NOTE } from "@/components/shared/scope-heading"
+import { ScopeHeading } from "@/components/shared/scope-heading"
 import { FilterTabs, PageHeader } from "@/components/shared/workspace"
 import { Button } from "@/components/ui/button"
 import { useReportScope, type ReportScope } from "@/lib/report-scope"
@@ -44,7 +44,7 @@ export function ReportsPage() {
 
   return (
     <>
-      <PageHeader title="Laporan" description={tab === "biaya" ? "Harga modal, pengeluaran dan potongan toko untuk menghitung laba" : period.text}
+      <PageHeader title="Laporan" description={tab === "biaya" ? undefined : period.text}
         actions={tab === "biaya" ? null : <ShopSwitch label="Pilih toko" options={options} value={shop} onChange={select} />} />
       <div ref={tabs} className="shrink-0">
         <FilterTabs label="Bagian laporan" value={tab} onChange={(value) => navigate({ pathname: `/laporan/${value}`, search: params.toString() })} tabs={TABS.map(({ value, label }) => ({ value, label }))} />
@@ -57,12 +57,11 @@ export function ReportsPage() {
             shopsQuery.error ? <div className="overflow-hidden rounded-xl border"><LoadError error={shopsQuery.error} retry={() => void shopsQuery.refetch()} /></div> : <LoadingRows />
           ) : scopes.length === 0 ? (
             <EmptyState icon={StoreIcon} title="Belum ada toko yang pesanannya bisa dibaca" action={<Button asChild><Link to="/toko">Buka halaman Toko</Link></Button>} />
-          ) : two ? <>
-            <p className="text-[13px] text-muted-foreground">{SEPARATE_NOTE}</p>
+          ) : two ? (
             <div className={cn("grid gap-x-5 gap-y-10 *:min-w-0", tab === "ringkasan" && "xl:grid-cols-2")}>
               {scopes.map((scope) => <section key={scope.key}><ScopeHeading scope={scope} /><Tab query={queryOf(scope)} half={tab === "ringkasan"} /></section>)}
             </div>
-          </> : <Tab key={scopes[0]!.key} query={queryOf(scopes[0]!)} />}
+          ) : <Tab key={scopes[0]!.key} query={queryOf(scopes[0]!)} />}
         </>}
       </div>
     </>

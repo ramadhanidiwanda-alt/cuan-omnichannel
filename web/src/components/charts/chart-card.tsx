@@ -1,6 +1,7 @@
 import { useId, useState } from "react"
 import { ChartNoAxesColumnIcon, TableIcon } from "lucide-react"
 
+import { InfoTip } from "@/components/shared/info-tip"
 import { Button } from "@/components/ui/button"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { cn } from "@/lib/utils"
@@ -22,7 +23,7 @@ function Numbers({ table, label }: { table: TableView; label: string }) {
   )
 }
 
-export function ChartCard({ title, description, table, empty, action, className, children }: ChartCardProps) {
+export function ChartCard({ title, description, info, table, empty, action, className, children }: ChartCardProps) {
   const id = useId()
   const [asTable, setAsTable] = useState(false)
   const showTable = asTable && table !== undefined
@@ -30,7 +31,7 @@ export function ChartCard({ title, description, table, empty, action, className,
     <section aria-labelledby={id} className={cn("min-w-0 rounded-xl border bg-card p-5", className)}>
       <header className="mb-3 flex flex-wrap items-start gap-x-3 gap-y-2">
         <div className="min-w-0 flex-1 basis-36">
-          <h2 id={id} className="text-base font-semibold">{title}</h2>
+          <div className="flex items-center gap-1"><h2 id={id} className="text-base font-semibold">{title}</h2>{info ? <InfoTip about={title}>{info}</InfoTip> : null}</div>
           {description ? <div className="text-[13px] text-muted-foreground">{description}</div> : null}
         </div>
         {empty ? null : (

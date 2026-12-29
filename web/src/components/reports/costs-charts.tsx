@@ -31,7 +31,7 @@ export function CostCharts({ data }: { data: CostsData }) {
   const series = used.map((c) => ({ key: c, label: EXPENSE[c], slot: EXPENSE_SLOT[c], values: months.map((m) => sum((d) => d.startsWith(m), c)) }))
   return (
     <ReportGrid>
-      <ChartCard title={`Biaya lain ${DAYS} hari terakhir`} description="Dari catatan Anda, untuk semua toko." empty={from <= complete ? "Catatannya terlalu banyak untuk digambar di sini. Angka lengkapnya ada di laporan Keuangan." : parts.length ? null : `Belum ada biaya yang dicatat dalam ${DAYS} hari ini.`}
+      <ChartCard title={`Biaya lain ${DAYS} hari terakhir`} empty={from <= complete ? "Catatannya terlalu banyak untuk digambar di sini. Angka lengkapnya ada di laporan Keuangan." : parts.length ? null : `Belum ada biaya yang dicatat dalam ${DAYS} hari ini.`}
         table={{ head: ["Kategori", "Jumlah"], numeric: [1], rows: parts.map((p) => [p.name, rupiah(p.value)]) }}>
         <Donut label="Biaya lain menurut kategori" parts={parts} format={rupiah} center={{ value: rupiahShort(total), note: "total biaya" }} />
       </ChartCard>

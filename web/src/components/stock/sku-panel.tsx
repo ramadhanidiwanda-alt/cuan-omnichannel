@@ -119,11 +119,7 @@ export function SkuPanel({ row, sendOn, shopLabel }: { row: SkuRow; sendOn: bool
         <StockHistory skuId={row.id} shopLabel={shopLabel} />
       </PanelBody>
       <PanelFooter>
-        <p className="text-xs text-muted-foreground">
-          {shops === 0 ? "Belum ada toko yang menerima angka ini."
-            : sendOn ? `Angka Dijual langsung dikirim ke ${number(shops)} produk toko.`
-            : "Mode uji: perubahan hanya dicatat, belum dikirim ke toko."}
-        </p>
+        {sendOn && shops > 0 ? <p className="text-xs text-muted-foreground">Angka Dijual langsung dikirim ke {number(shops)} produk toko.</p> : null}
         <div className="flex gap-2 *:flex-1">
           <Button type="button" size="lg" variant="outline" disabled={!dirty || busy} onClick={() => { setBase(row); setForm(formOf(row)) }}>Batalkan</Button>
           <Button type="submit" size="lg" disabled={!valid || !dirty || moved || busy}>{busy ? <Spinner /> : null}Simpan</Button>

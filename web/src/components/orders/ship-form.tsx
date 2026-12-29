@@ -77,9 +77,7 @@ export function ShipForm({ shop, orderId, extra }: { shop: ShopRef; orderId: str
                 <Input id={name} required maxLength={120} autoComplete="off" value={fields[name] ?? ""} onChange={(e) => setFields({ ...fields, [name]: e.target.value })} />
               </Field>
             ))}
-            <p className="text-xs text-muted-foreground">
-              {sendOn ? "Pengiriman langsung diatur di toko asli." : "Mode uji: pengiriman hanya dicatat, toko tidak berubah."}
-            </p>
+            {sendOn ? <p className="text-xs text-muted-foreground">Pengiriman langsung diatur di toko asli.</p> : null}
           </>
         )}
       {unsure ? (

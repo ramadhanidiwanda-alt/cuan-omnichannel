@@ -107,10 +107,20 @@ export interface Conversation {
 export interface ChatData { conversations: Conversation[]; nextCursor: string | null; canReply: boolean; readAt: string }
 /** GET {shop}/chat/{conversationId}?cursor=, newest first. reply is the last answer from this dashboard while it is not settled. */
 export interface ThreadData {
-  messages: Array<ChatMessage & { /** The order is stored here, so it can be opened. */ orderKnown: boolean; productName: string | null }>
+  messages: Array<ChatMessage & {
+    /** null: no order card, or an order that is not stored here. */
+    order: Pick<OrderView, "status" | "shipBy" | "carrier" | "trackingNumber"> | null
+    /** null: no product card, or a product that is not stored here. stock: what can be sold, or null when not known. */
+    product: { name: string; variants: Array<{ name: string | null; stock: number | null }> } | null
+  }>
   nextCursor: string | null
   reply: (Change & { text: string }) | null
 }
+
+/** GET /api/chat/waiting: conversations that wait for an answer. count is null when it is not known; more means at least that many. */
+export interface ChatWaiting { shops: Array<ShopRef & { count: number | null; more: boolean }> }
+/** GET /api/chat/templates */
+export interface ChatTemplates { templates: string[] }
 
 /** GET {shop}/products?q=&unpaired=1&page= */
 export interface VariantRow {
@@ -222,6 +232,7 @@ export interface MapFromShopAnswer { message: string; skipped: boolean }
  *   {shop}/name { name }                       {shop}/price { productId, variantId, price: "89000" }
  *   {shop}/orders/{id}/ship ShipBody           {shop}/orders/{id}/label {}
  *   {shop}/chat/{id}/reply { text }            {shop}/affiliate/sync {}
+ *   /api/chat/templates { templates: string[], was: string[] }   (the whole list, and the list it started from)
  *   /api/skus { sku, name, quantity, buffer }  /api/skus/{id} { name, quantity, buffer, expectedQuantity }
  *     (numbers; expectedQuantity is the stock on screen, and a sale since then refuses the save)
  *   /api/mappings { platform, shopId, productId, variantId, skuId }

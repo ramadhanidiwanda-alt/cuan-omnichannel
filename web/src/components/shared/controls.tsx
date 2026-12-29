@@ -18,7 +18,7 @@ export function PlatformMark({ of, className }: { of: Platform | "group"; classN
   return <span aria-hidden className={cn("flex size-5.5 shrink-0 items-center justify-center rounded-md text-xs font-semibold text-white", look, className)}>{text}</span>
 }
 
-export interface SwitchOption { key: string; label: string; mark: Platform | "group"; /** For example the number of late orders. */ alert?: string }
+export interface SwitchOption { key: string; label: string; mark: Platform | "group"; /** For example the number of late orders. */ alert?: string; /** A number that asks for attention without being a problem. */ count?: string }
 
 /** One choice out of a few shops, all in view. More than five would not fit, so those get a list. */
 export function ShopSwitch({ label, options, value, onChange }: { label: string; options: SwitchOption[]; value: string; onChange: (key: string) => void }) {
@@ -29,7 +29,7 @@ export function ShopSwitch({ label, options, value, onChange }: { label: string;
   if (options.length > 5) {
     return (
       <NativeSelect className="max-w-60" aria-label={label} value={value} onChange={(e) => onChange(e.target.value)}>
-        {options.map((o) => <NativeSelectOption key={o.key} value={o.key}>{o.label}{o.alert ? ` (${o.alert})` : ""}</NativeSelectOption>)}
+        {options.map((o) => <NativeSelectOption key={o.key} value={o.key}>{o.label}{o.alert ?? o.count ? ` (${o.alert ?? o.count})` : ""}</NativeSelectOption>)}
       </NativeSelect>
     )
   }
@@ -47,6 +47,7 @@ export function ShopSwitch({ label, options, value, onChange }: { label: string;
           >
             <PlatformMark of={o.mark} /><span className="max-w-40 truncate">{o.label}</span>
             {o.alert ? <span className="text-xs font-semibold text-bad">{o.alert}</span> : null}
+            {o.count ? <span className="rounded-md bg-info-soft px-1.5 text-xs leading-5 font-semibold text-info tabular-nums">{o.count}</span> : null}
           </button>
         )
       })}
@@ -55,11 +56,11 @@ export function ShopSwitch({ label, options, value, onChange }: { label: string;
 }
 
 /** Picks one shop. Orders and products are always shown for one shop at a time. */
-export function ShopPicker({ shops, value, onChange, late }: { shops: Shop[]; value: Shop; onChange: (key: string) => void; /** Late orders per shop, by shopKey. */ late?: Map<string, number> }) {
+export function ShopPicker({ shops, value, onChange, late, counts }: { shops: Shop[]; value: Shop; onChange: (key: string) => void; /** Late orders per shop, by shopKey. */ late?: Map<string, number>; /** Another number per shop, by shopKey. */ counts?: Map<string, string> }) {
   return (
     <ShopSwitch label="Pilih toko" value={shopKey(value)} onChange={onChange} options={shops.map((s) => {
       const n = late?.get(shopKey(s))
-      return { key: shopKey(s), label: shortShopName(s, shops), mark: s.platform, alert: n ? `${number(n)} telat` : undefined }
+      return { key: shopKey(s), label: shortShopName(s, shops), mark: s.platform, alert: n ? `${number(n)} telat` : undefined, count: counts?.get(shopKey(s)) }
     })} />
   )
 }

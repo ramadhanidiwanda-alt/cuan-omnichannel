@@ -2,6 +2,7 @@ import { useCallback, useId, useRef, useState } from "react"
 import { BoxesIcon, CheckIcon, ChevronDownIcon } from "lucide-react"
 
 import { CostSection, isDate, parseRupiah, RemoveCost, RUPIAH_HELP, RupiahInput } from "@/components/reports/costs-input"
+import { InfoTip } from "@/components/shared/info-tip"
 import { Pager, SearchBox } from "@/components/shared/controls"
 import { EmptyState } from "@/components/shared/page"
 import { CELL, HEAD, PANEL_LIST } from "@/components/shared/workspace"
@@ -46,7 +47,7 @@ export function SkuCosts({ data }: { data: CostsData }) {
   }
 
   return (
-    <CostSection id="biaya-modal" title="Modal per SKU" description="Harga beli atau biaya membuat satu barang. Dipakai untuk menghitung laba.">
+    <CostSection id="biaya-modal" title="Modal per SKU" info="Harga beli atau biaya membuat satu barang.">
       {data.skus.length === 0 ? (
         <EmptyState icon={BoxesIcon} title="Belum ada SKU">Tambah SKU di halaman Stok, lalu isi modalnya di sini.</EmptyState>
       ) : <>
@@ -54,15 +55,14 @@ export function SkuCosts({ data }: { data: CostsData }) {
           <SearchBox value={q} onSearch={search} placeholder="Cari SKU atau nama" />
           {missing || shown.some((s) => first.has(s.id)) ? (
             <Field className="w-auto">
-              <FieldLabel htmlFor="cost-from" className="text-xs">Modal baru berlaku sejak</FieldLabel>
+              <div className="flex items-center gap-1"><FieldLabel htmlFor="cost-from" className="text-xs">Modal baru berlaku sejak</FieldLabel><InfoTip about="tanggal berlaku">Penjualan sebelum tanggal ini memakai modal pertama sebagai perkiraan.</InfoTip></div>
               <Input id="cost-from" type="date" className="w-40" value={from} aria-invalid={!isDate(from)} onChange={(e) => setFrom(e.target.value)} />
             </Field>
           ) : null}
         </div>
         <p className="border-b px-4 py-2 text-[13px]" role="status">
           {missing ? <>
-            <strong className="font-semibold">{number(missing)} dari {number(data.skus.length)} SKU belum punya modal.</strong>{" "}
-            <span className="text-muted-foreground">Ketik angkanya lalu tekan Enter untuk lanjut ke SKU berikutnya. Penjualan sebelum tanggal berlaku memakai modal pertama ini sebagai perkiraan.</span>
+            <strong className="font-semibold">{number(missing)} dari {number(data.skus.length)} SKU belum punya modal.</strong>
           </> : "Semua SKU sudah punya modal."}
         </p>
         {rows.length === 0 ? <EmptyState icon={BoxesIcon} title="Tidak ada SKU yang cocok" /> : (

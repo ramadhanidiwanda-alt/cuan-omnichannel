@@ -1,15 +1,16 @@
 import { useEffect, useRef, type ReactNode } from "react"
 import { ChevronLeftIcon, type LucideIcon } from "lucide-react"
 
+import { InfoTip } from "@/components/shared/info-tip"
 import { Button } from "@/components/ui/button"
 import { number } from "@/lib/format"
 import { cn } from "@/lib/utils"
 
-export function PageHeader({ title, description, actions }: { title: string; description?: ReactNode; actions?: ReactNode }) {
+export function PageHeader({ title, description, info, actions }: { title: string; description?: ReactNode; /** A definition behind an (i). */ info?: ReactNode; actions?: ReactNode }) {
   return (
     <header className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-3 bg-background px-4 pt-4 pb-3 md:px-8 md:pt-6">
       <div className="min-w-0 flex-1 basis-44 sm:basis-56">
-        <h1 className="truncate text-xl font-semibold tracking-tight md:text-2xl" title={title}>{title}</h1>
+        <div className="flex items-center gap-1.5"><h1 className="truncate text-xl font-semibold tracking-tight md:text-2xl" title={title}>{title}</h1>{info ? <InfoTip about={title}>{info}</InfoTip> : null}</div>
         {description ? <div className="mt-0.5 text-sm text-muted-foreground">{description}</div> : null}
       </div>
       {actions ? <div className="flex max-w-full flex-wrap items-center gap-2">{actions}</div> : null}

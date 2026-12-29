@@ -53,7 +53,7 @@ export function SyncPage() {
 
   return (
     <Workspace
-      title="Sinkronisasi" description="Perubahan yang dikirim dari dashboard ini ke toko."
+      title="Sinkronisasi"
       top={<>
         <SendSwitch queue={queue} />
         <FilterTabs<Tab> label="Saringan perubahan" value={tab} onChange={(next) => setParams({ tab: next })}

@@ -137,9 +137,7 @@ export function PairImport({ shops, sendOn }: { shops: Shop[]; sendOn: boolean }
           {plan.problems.length ? <Problems key={`p${check.submittedAt}`} problems={plan.problems} /> : null}
           {plan.pairs.length ? (
             <div className="space-y-2">
-              <p className="text-sm text-muted-foreground">
-                {sendOn ? "Kirim perubahan ke toko sedang menyala: setelah disimpan, stok dari sini langsung mengganti stok di toko." : "Mode uji: pasangan disimpan, stok toko belum diubah."}
-              </p>
+              {sendOn ? <p className="text-sm text-muted-foreground">Setelah disimpan, stok di toko langsung diganti dengan stok dari sini, kalau toko mengizinkan.</p> : null}
               <Button size="lg" disabled={busy || picked.length === 0} onClick={() => save.mutate()}>{save.isPending ? <Spinner /> : null}Pasangkan {number(picked.length)} produk</Button>
             </div>
           ) : null}

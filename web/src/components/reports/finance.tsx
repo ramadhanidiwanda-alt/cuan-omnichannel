@@ -1,12 +1,13 @@
 import { useState, type ReactNode } from "react"
-import { CalculatorIcon, CircleCheckIcon, InfoIcon, ReceiptIcon, TriangleAlertIcon } from "lucide-react"
+import { CalculatorIcon, InfoIcon, ReceiptIcon, TriangleAlertIcon } from "lucide-react"
 import { Link } from "react-router"
 
 import { BarList, ChartCard, ColumnChart, Donut, foldParts, ShareBars, StatTile, Waterfall } from "@/components/charts"
 import { EXPENSE_SLOT } from "@/components/reports/costs-charts"
 import { EXPENSE } from "@/components/reports/costs-expense"
-import { changeRatio, isKnownDay, QualityNote, ReportState, TileGrid, useTabLink } from "@/components/reports/parts"
+import { changeRatio, isKnownDay, PART_WEEKS, QualityNote, ReportState, SALES_INFO, TileGrid, useTabLink } from "@/components/reports/parts"
 import { ToneBadge, type Tone } from "@/components/shared/badges"
+import { InfoTip } from "@/components/shared/info-tip"
 import { EmptyState, SyncProblem } from "@/components/shared/page"
 import { CELL, HEAD, Strip } from "@/components/shared/workspace"
 import { Button } from "@/components/ui/button"
@@ -70,12 +71,12 @@ function Finance({ data, costs, oneShop }: { data: FinanceReport; costs: CostsDa
       <QualityNote quality={data.quality} from={data.period.from} />
 
       <TileGrid>
-        <StatTile label="Omzet" value={rupiah(total.sales)} change={change(total.sales, before?.sales ?? null)} />
+        <StatTile label="Omzet" info={SALES_INFO} value={rupiah(total.sales)} change={change(total.sales, before?.sales ?? null)} />
         <StatTile label={profitName} value={has.goods ? rupiah(total.profit) : "Belum diketahui"}
           change={has.goods ? change(total.profit, beforeProfit) : null}
-          note={!has.goods ? "Isi modal barang dulu" : partCost ? "Laba sebenarnya lebih kecil" : total.profit < 0 ? "Rugi di periode ini" : undefined} href={has.goods ? undefined : link("biaya")} />
+          note={has.goods && total.profit < 0 ? "Rugi di periode ini" : undefined} href={has.goods ? undefined : link("biaya")} />
         <StatTile label={has.exact ? "Laba dari omzet" : "Perkiraan laba dari omzet"} value={has.goods && !partCost && total.sales > 0 ? percent(total.profit / total.sales) : "Belum diketahui"}
-          note={partCost ? "Lengkapi modal barang dulu" : has.goods && before && beforeProfit !== null && before.sales > 0 ? `Sebelumnya ${percent(beforeProfit / before.sales)}` : undefined} />
+          note={has.goods && !partCost && before && beforeProfit !== null && before.sales > 0 ? `Sebelumnya ${percent(beforeProfit / before.sales)}` : undefined} />
         <StatTile label="Biaya platform" value={has.fees ? rupiah(total.fees) : "Belum diketahui"}
           note={has.fees && total.sales > 0 ? `${percent(total.fees / total.sales)} dari omzet` : undefined} />
       </TileGrid>
@@ -93,12 +94,12 @@ function Finance({ data, costs, oneShop }: { data: FinanceReport; costs: CostsDa
       ) : (
         <div className="grid gap-5 lg:grid-cols-2 *:min-w-0">
           <WhereMoneyGoes data={data} costs={costs} />
-          <ChartCard title="Dari omzet ke laba" description={has.exact ? "Ke mana uang penjualan pergi." : "Ke mana uang penjualan pergi. Labanya masih perkiraan."}
+          <ChartCard title="Dari omzet ke laba"
             table={{ head: ["Bagian", "Jumlah"], numeric: [1], rows: waterfall(total, has, chartName).map((s) => [s.name, rupiah(s.value)]) }}>
             <Waterfall label="Dari omzet ke laba" format={rupiah} axis={rupiahShort} steps={waterfall(total, has, chartName)} />
           </ChartCard>
           <ChartCard className="lg:col-span-2" title={`Omzet dan ${chartName.toLowerCase()} per ${weekly ? "minggu" : "hari"}`}
-            description={weekly ? "Minggu dimulai hari Senin. Batang di bawah nol berarti rugi." : "Batang di bawah nol berarti rugi."}
+            description={weekly ? PART_WEEKS : undefined}
             empty={profits.some((p) => p !== null && p !== 0) ? null : "Belum ada laba atau rugi yang bisa dihitung."}
             table={{ head: [weekly ? "Minggu mulai" : "Hari", "Omzet", chartName], numeric: [1, 2],
               rows: data.steps.map((s, i) => [dayLabel(s.from), read[i] ? rupiah(s.sales) : "Belum diketahui", profits[i] == null ? "Belum diketahui" : rupiah(profits[i])]) }}>
@@ -111,7 +112,7 @@ function Finance({ data, costs, oneShop }: { data: FinanceReport; costs: CostsDa
       {nothing ? null : <ProfitTable data={data} has={has} profitName={profitName} />}
 
       <div className="grid gap-5 lg:grid-cols-2 *:min-w-0">
-        <ChartCard title="Biaya platform menurut jenis" description="Hanya angka yang diberikan platform, tanpa perkiraan persentase."
+        <ChartCard title="Biaya platform menurut jenis" info="Hanya angka yang diberikan platform, tanpa perkiraan persentase."
           empty={data.fees.length ? null : coverage.feesActual ? "Tidak ada potongan di periode ini." : "Platform belum memberi rincian biaya untuk periode ini."}
           table={{ head: ["Jenis", "Jumlah"], numeric: [1], rows: data.fees.map((f) => [FEE[f.type], rupiah(f.amount)]) }}>
           {/* Money back from the platform is no part of a whole, so then the parts stand as bars. */}
@@ -120,9 +121,9 @@ function Finance({ data, costs, oneShop }: { data: FinanceReport; costs: CostsDa
               rows={data.fees.map((f) => ({ key: f.type, name: FEE[f.type], value: f.amount, note: f.amount < 0 ? "pengurang biaya dari platform" : undefined }))} />
           ) : <Donut label="Biaya platform menurut jenis" format={rupiah} parts={foldParts(data.fees.map((f) => ({ key: f.type, name: FEE[f.type], value: f.amount })))} center={{ value: rupiahShort(data.fees.reduce((sum, f) => sum + f.amount, 0)), note: "biaya platform" }} />}
         </ChartCard>
-        <ChartCard title="Biaya lain menurut kategori" description={oneShop ? "Hanya biaya yang dicatat untuk toko di laporan ini." : "Dari catatan Anda di halaman Biaya."}
+        <ChartCard title="Biaya lain menurut kategori"
           action={<Button asChild size="sm" variant="outline"><Link to={link("biaya")}>Catat biaya</Link></Button>}
-          empty={data.expenses.length ? null : "Belum ada biaya lain yang dicatat untuk periode ini. Catat di halaman Biaya."}
+          empty={data.expenses.length ? null : "Belum ada biaya lain yang dicatat untuk periode ini."}
           table={{ head: ["Kategori", "Jumlah"], numeric: [1], rows: data.expenses.map((e) => [EXPENSE[e.category], rupiah(e.amount)]) }}>
           <Donut label="Biaya lain menurut kategori" format={rupiah} parts={data.expenses.map((e) => ({ key: e.category, name: EXPENSE[e.category], value: e.amount, slot: EXPENSE_SLOT[e.category] }))} center={{ value: rupiahShort(total.expenses), note: "biaya lain" }} />
         </ChartCard>
@@ -152,7 +153,7 @@ export function WhereMoneyGoes({ data, costs }: { data: FinanceReport; costs?: C
     : parts.some((p) => p.value < 0) ? "Platform menambah uang di periode ini, jadi omzetnya tidak bisa dibagi seperti ini. Lihat rinciannya di Keuangan." : null
   const shown = parts.filter((p) => p.value > 0)
   return (
-    <ChartCard title="Ke mana omzet pergi" description={has.exact ? undefined : "Masih perkiraan, karena sebagian biaya belum pasti."} empty={empty}
+    <ChartCard title="Ke mana omzet pergi" empty={empty}
       table={{ head: ["Bagian", "Jumlah", "Bagian dari omzet"], numeric: [1, 2], rows: shown.map((p) => [p.name, rupiah(p.value), percent(p.value / t.sales)]) }}>
       <Donut label="Ke mana omzet pergi" format={rupiah} parts={shown} center={{ value: rupiahShort(t.sales), note: "omzet" }} />
     </ChartCard>
@@ -164,7 +165,7 @@ function PriceParts({ data }: { data: FinanceReport }) {
   const rows = data.margins.slice(0, 8)
   if (!rows.length) return null
   return (
-    <ChartCard title="Isi harga jual tiap barang" description={`${number(rows.length)} SKU dengan omzet terbesar. Untung di sini belum dikurangi biaya platform dan biaya lain.`}
+    <ChartCard title="Isi harga jual tiap barang" info={`${number(rows.length)} SKU dengan omzet terbesar. Untung di sini belum dikurangi biaya platform dan biaya lain.`}
       table={{ head: ["SKU", "Nama", "Modal", "Untung"], numeric: [2, 3], rows: rows.map((m) => [m.sku, m.name, rupiah(m.goods), rupiah(m.sales - m.goods)]) }}>
       <ShareBars label="Isi harga jual tiap barang" format={rupiah} parts={[{ key: "goods", name: "Modal", slot: 2 }, { key: "left", name: "Untung", slot: 1 }]}
         rows={rows.map((m) => ({ key: String(m.skuId), name: m.name, values: [m.goods, m.sales - m.goods], note: m.margin < 0 ? "Rugi" : `Untung ${percent(m.margin)}`, bad: m.margin < 0 }))} />
@@ -181,7 +182,7 @@ function Payouts({ data }: { data: FinanceReport }) {
   const sum = (day: string, status: string) => rows.reduce((total, p) => (p.status === status && dayOf(p.at) === day ? total + p.amount : total), 0)
   const series = [{ key: "paid", label: "Sudah cair", slot: 1 as const, values: days.map((d) => sum(d, "paid")) }, { key: "processing", label: "Sedang diproses", slot: 2 as const, values: days.map((d) => sum(d, "processing")) }]
   return (
-    <ChartCard title="Uang yang cair" description="Tiap batang adalah satu hari pencairan."
+    <ChartCard title="Uang yang cair"
       table={{ head: ["Hari", "Sudah cair", "Sedang diproses"], numeric: [1, 2], rows: days.map((d, i) => [dayLabel(d), ...series.map((s) => rupiah(s.values[i]!))]) }}>
       <ColumnChart label="Uang yang cair per hari pencairan" x={days} xLabel={dayLabel} series={series} format={rupiah} axis={rupiahShort} />
     </ChartCard>
@@ -222,20 +223,22 @@ function Coverage({ data, has, oneShop }: { data: FinanceReport; has: Known; one
   if (c.unsettled) reasons.push(<>{number(c.unsettled)} pesanan dananya belum selesai dihitung platform, jadi biayanya masih bisa berubah.</>)
   if (data.expensesLeftOut) reasons.push(<>Biaya seluruh usaha {rupiah(data.expensesLeftOut)} belum dikurangkan, karena laporan ini tidak memuat semua toko.</>)
   if (has.backdated) reasons.push(<>{number(has.backdated)} SKU memakai modal pertamanya juga untuk penjualan sebelum modal itu berlaku.</>)
+  const expensesNote = oneShop && !data.expensesLeftOut
+  if (c.salesTotal > 0 && has.exact && !data.shopsWithoutFinance.length && !expensesNote) return null
   return (
     <div className="overflow-hidden rounded-lg border *:last:border-b-0">
       {c.salesTotal === 0 ? <Strip tone="neutral" icon={InfoIcon}>Belum ada penjualan di periode ini.</Strip> : !has.exact ? (
-        <Strip tone="info" icon={InfoIcon} action={<Button asChild size="sm" variant="outline"><Link to={link("biaya")}>Lengkapi biaya</Link></Button>}>
+        <Strip tone="info" icon={InfoIcon} action={<Button asChild size="sm" variant="outline"><Link to={link("biaya")}>Lengkapi modal</Link></Button>}>
           <strong className="font-semibold">{has.goods ? "Laba di halaman ini masih perkiraan." : "Laba belum bisa dihitung."}</strong>
           {reasons.length ? <ul className="mt-1 list-disc space-y-0.5 pl-4">{reasons.map((r, i) => <li key={i}>{r}</li>)}</ul> : null}
         </Strip>
-      ) : <Strip tone="ok" icon={CircleCheckIcon}>Modal dan biaya platform semua pesanan di periode ini sudah diketahui.</Strip>}
+      ) : null}
       {data.shopsWithoutFinance.length ? (
         <Strip tone="neutral">
           <strong className="font-semibold">{data.shopsWithoutFinance.map((s) => shopName(s)).join(", ")}</strong> belum menyediakan data biaya.
         </Strip>
       ) : null}
-      {oneShop && !data.expensesLeftOut ? <Strip tone="neutral">Biaya untuk seluruh usaha tidak ikut dihitung karena laporan ini tidak memuat semua toko.</Strip> : null}
+      {expensesNote ? <Strip tone="neutral">Biaya untuk seluruh usaha tidak ikut dihitung di sini.</Strip> : null}
     </div>
   )
 }
@@ -254,7 +257,7 @@ function ProfitTable({ data, has, profitName }: { data: FinanceReport; has: Know
     { name: profitName, now: has.goods ? rupiah(total.profit) : UNKNOWN, then: before && ((data.coverage.costShareBefore ?? 0) >= COST_SHARE || before.sales === 0 ? rupiah(before.profit) : UNKNOWN), strong: true },
   ]
   return (
-    <Section title="Laba rugi" description="Dibandingkan dengan periode sebelumnya yang sama panjang.">
+    <Section title="Laba rugi">
       <Table className="table-fixed text-[13.5px]">
         <TableHeader>
           <TableRow>
@@ -288,7 +291,8 @@ function Margins({ data }: { data: FinanceReport }) {
   return (
     <Section
       title="Untung per SKU"
-      description={<>Omzet dikurangi modal barang, sebelum biaya platform dan biaya lain.{losing ? ` ${number(losing)} SKU dijual di bawah modal.` : ""}</>}
+      info="Omzet dikurangi modal barang, sebelum biaya platform dan biaya lain."
+      description={losing ? `${number(losing)} SKU dijual di bawah modal.` : undefined}
       action={rows.length > 1 ? (
         <div role="group" aria-label="Urutkan" className="flex gap-1">
           <Button size="sm" variant={worst ? "secondary" : "ghost"} aria-pressed={worst} onClick={() => setWorst(true)}>Untung terkecil</Button>
@@ -342,7 +346,7 @@ function Cash({ data }: { data: FinanceReport }) {
   // Never read means the sums below would be 0 only because nothing was loaded.
   const read = sync.lastOkAt !== null
   return (
-    <Section title="Pencairan dana" description="Uang dari platform ke rekening Anda, sesuai data platform.">
+    <Section title="Pencairan dana">
       {!cash.available ? (
         <EmptyState icon={ReceiptIcon} title="Data pencairan belum tersedia">Toko yang dipilih belum menyediakan data biaya dan pencairan.</EmptyState>
       ) : !read ? (
@@ -373,11 +377,11 @@ function CashFact({ name, note, children }: { name: string; note: string; childr
   return <div className="px-4 py-3"><dt className="text-xs text-muted-foreground">{name}, {note}</dt><dd className="mt-0.5 text-lg font-semibold">{children}</dd></div>
 }
 
-function Section({ title, description, action, children }: { title: string; description: ReactNode; action?: ReactNode; children: ReactNode }) {
+function Section({ title, description, info, action, children }: { title: string; description?: ReactNode; info?: ReactNode; action?: ReactNode; children: ReactNode }) {
   return (
     <section aria-label={title} className="@container min-w-0 overflow-hidden rounded-xl border bg-background">
       <div className="flex flex-wrap items-start gap-2 border-b px-4 py-3">
-        <div className="min-w-0 flex-1 basis-56"><h2 className="font-semibold">{title}</h2><p className="mt-0.5 text-[13px] text-muted-foreground">{description}</p></div>
+        <div className="min-w-0 flex-1 basis-56"><div className="flex items-center gap-1"><h2 className="font-semibold">{title}</h2>{info ? <InfoTip about={title}>{info}</InfoTip> : null}</div>{description ? <p className="mt-0.5 text-[13px] text-muted-foreground">{description}</p> : null}</div>
         {action}
       </div>
       {children}

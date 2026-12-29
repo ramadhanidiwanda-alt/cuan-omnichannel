@@ -34,8 +34,7 @@ export function PriceForm({ shop, variant, sendOn }: { shop: ShopRef; variant: V
           <Button type="submit" disabled={!valid || save.isPending}>{save.isPending ? <Spinner /> : null}{sendOn ? "Kirim harga" : "Catat harga"}</Button>
         </div>
         <FieldDescription className="text-xs">
-          {valid ? `Rp${number(Number(price))}. ` : "Angka saja, tanpa titik. "}
-          {sendOn ? "Harga langsung dikirim ke toko dan dilihat pembeli." : "Mode uji: hanya dicatat, belum dikirim ke toko."}
+          {valid ? `Rp${number(Number(price))}` : "Angka saja, tanpa titik"}{sendOn ? ". Pembeli langsung melihat harga ini." : ""}
         </FieldDescription>
       </Field>
     </form>

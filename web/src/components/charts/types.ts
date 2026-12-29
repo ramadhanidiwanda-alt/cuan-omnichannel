@@ -6,7 +6,7 @@ export interface Series { key: string; label: string; slot: Slot; values: Array<
 export type Format = (value: number) => string
 
 /** ChartCard: title, optional one-line explanation, the drawing, and a "Lihat tabel" switch that shows the same numbers. */
-export interface ChartCardProps { title: string; description?: ReactNode; table?: TableView; empty?: string | null; action?: ReactNode; className?: string; children: ReactNode }
+export interface ChartCardProps { title: string; description?: ReactNode; /** How it is counted, behind an (i). */ info?: ReactNode; table?: TableView; empty?: string | null; action?: ReactNode; className?: string; children: ReactNode }
 export interface TableView { head: string[]; rows: Array<Array<string>>; /** Columns aligned right, by index. */ numeric?: number[] }
 
 /** LineChart: one or more lines over days, with crosshair and tooltip. */
@@ -30,4 +30,4 @@ export interface HeatmapProps { label: string; rows: string[]; columns: string[]
 /** Waterfall: from the first total through the steps to the last total. */
 export interface WaterfallProps { label: string; steps: Array<{ key: string; name: string; value: number; kind: "total" | "change" }>; format: Format; axis?: Format }
 /** StatTile: one figure with its change against the period before. */
-export interface StatTileProps { label: string; value: string; change?: { ratio: number | null; upIsGood: boolean } | null; note?: ReactNode; href?: string }
+export interface StatTileProps { label: string; value: string; change?: { ratio: number | null; upIsGood: boolean } | null; note?: ReactNode; /** How it is counted, behind an (i). */ info?: ReactNode; href?: string }

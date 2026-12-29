@@ -29,7 +29,7 @@ export function SuggestionsPanel({ suggestions, sendOn, shopLabel, onClose }: {
       <PanelBody>
         <div>
           <PanelTitle>Tinjau saran pasangan</PanelTitle>
-          <p className="mt-1 text-muted-foreground">SKU di toko sama dengan SKU stok Anda. Periksa dulu bahwa barangnya memang sama.</p>
+          <p className="mt-1 text-muted-foreground">Periksa dulu bahwa barangnya memang sama.</p>
         </div>
         <ul className={PANEL_LIST}>
           {items.map((s) => {
@@ -54,9 +54,7 @@ export function SuggestionsPanel({ suggestions, sendOn, shopLabel, onClose }: {
         {stopped ? <p role="status">Ada hasil yang belum pasti. Tutup dan periksa daftar stok sebelum mengulang.</p> : null}
       </PanelBody>
       <PanelFooter>
-        <p className="text-xs text-muted-foreground">
-          {sendOn ? "Setelah dipasangkan, angka Dijual langsung mengganti stok di toko (jika toko mengizinkan)." : "Mode uji: pasangan disimpan, stok toko belum diubah."}
-        </p>
+        {sendOn ? <p className="text-xs text-muted-foreground">Stok di toko langsung diganti dengan angka Dijual, kalau toko mengizinkan.</p> : null}
         <div className="flex gap-2 *:flex-1">
           {batch.running ? <Button size="lg" variant="outline" onClick={batch.stop}>Berhenti</Button> : (
             <>

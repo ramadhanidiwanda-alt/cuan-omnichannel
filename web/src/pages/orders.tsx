@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import { InfoIcon, ShoppingBagIcon, StoreIcon, TriangleAlertIcon } from "lucide-react"
+import { ShoppingBagIcon, StoreIcon, TriangleAlertIcon } from "lucide-react"
 import { Link, useMatch, useNavigate, useSearchParams } from "react-router"
 
 import { BulkPanel, JobPanel, type BulkJob } from "@/components/orders/bulk-panel"
@@ -12,7 +12,7 @@ import { FilterTabs, PanelHint, PlainPage, Strip, Workspace } from "@/components
 import { Button } from "@/components/ui/button"
 import { useWide } from "@/hooks/use-wide"
 import { post, shopApi, type OrdersData, type OrderStatus, type Shop } from "@/lib/api"
-import { DUE, number, ORDER_STATUS, orderPath, PLATFORM, shopKey, shopName } from "@/lib/format"
+import { DUE, number, ORDER_STATUS, orderPath, shopKey, shopName } from "@/lib/format"
 import { isRunning, useApi, useHome, useSession, useWrite } from "@/lib/queries"
 import { useOpenRow } from "@/lib/use-panel"
 import { ORDER_ROUTE, rememberShop, useSelectedShop } from "@/lib/use-shop"
@@ -121,7 +121,7 @@ function ShopOrders({ shop, shops, all, onShop }: { shop: Shop; shops: Shop[]; a
   return (
     <Workspace
       title="Pesanan"
-      description={`${shopName(shop)}${ready ? `, ${number(ready.ready)} perlu dikirim${ready.due.late ? `, ${number(ready.due.late)} lewat batas` : ""}` : ""}${sendOn ? "" : ". Mode uji: pengiriman dan label baru hanya dicatat."}`}
+      description={`${shopName(shop)}${ready ? `, ${number(ready.ready)} perlu dikirim${ready.due.late ? `, ${number(ready.due.late)} lewat batas` : ""}` : ""}`}
       actions={<>
         <ShopPicker shops={shops} value={shop} onChange={onShop} late={new Map(home?.shops.map((s) => [shopKey(s), s.due.late]))} />
         <SyncButton sync={data?.sync ?? shop.orders} onSync={() => sync.mutate()} pending={sync.isPending} />
@@ -133,7 +133,6 @@ function ShopOrders({ shop, shops, all, onShop }: { shop: Shop; shops: Shop[]; a
         {data ? <SyncProblem sync={data.sync} what="Pesanan" /> : null}
         {data?.unreadOrders.length ? <Strip tone="warn" icon={TriangleAlertIcon}><UnreadOrders ids={data.unreadOrders} platform={shop.platform} /></Strip> : null}
         {orders.error ? <LoadError error={orders.error} retry={() => void orders.refetch()} /> : null}
-        {actionable ? null : <Strip tone="neutral" icon={InfoIcon}>Pengiriman dan label {PLATFORM[shop.platform]} tidak bisa diatur dari sini. Atur langsung di {PLATFORM[shop.platform]}.</Strip>}
       </>}
       toolbar={<>
         <SearchBox key={tab} value={q} placeholder="Cari nomor, resi, atau barang" onSearch={(text) => show({ q: text }, true)} />
