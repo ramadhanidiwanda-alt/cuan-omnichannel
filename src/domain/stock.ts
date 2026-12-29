@@ -1,5 +1,5 @@
 import { stockEffect, type OrderState } from './order-state.ts';
-import { all, one, run, transaction, type Db } from '../db.ts';
+import { all, getSetting, one, run, transaction, type Db } from '../db.ts';
 import type { Ctx } from './context.ts';
 import { logActivity, nowIso, normalizeSku, platformLabel } from './context.ts';
 import { enqueueStockForSku, supersedeTarget } from './outbox.ts';
@@ -12,12 +12,15 @@ export interface SkuRow {
   quantity: number;
   buffer: number;
   updated_at: string;
-  /** Imported stock only: when that number was true. null for stock typed in here. */
+  /** Stock from a file or a shop: when that number was true. null for stock typed in here. */
   counted_at: string | null;
+  /** The shop variant the number was read from (variantRef). null when it covers the orders of every shop. */
+  counted_from: string | null;
 }
 
 export interface SkuInput { sku: string; name: string; quantity: number; buffer: number }
-export interface MappingTarget { platform: Platform; shopId: string; productId: string; variantId: string; skuId: number }
+export interface VariantTarget { platform: Platform; shopId: string; productId: string; variantId: string }
+export interface MappingTarget extends VariantTarget { skuId: number }
 
 export interface MappingRow {
   platform: Platform;
@@ -51,8 +54,7 @@ export function createSku(ctx: Ctx, input: SkuInput): Result<{ id: number }> {
   const checked = validateSku(input);
   if (!checked.ok) return checked;
   const sku = input.sku.trim();
-  const dup = one<{ id: number }>(ctx.db, 'SELECT id FROM skus WHERE upper(trim(sku)) = ?', normalizeSku(sku));
-  if (dup) return { ok: false, error: 'SKU ini sudah ada.' };
+  if (findSku(ctx.db, sku)) return { ok: false, error: 'SKU ini sudah ada.' };
   const id = transaction(ctx.db, () => {
     const created = insertSku(ctx, input, null);
     logActivity(ctx, 'info', `SKU ${sku} dibuat dengan stok ${input.quantity}.`);
@@ -61,10 +63,18 @@ export function createSku(ctx: Ctx, input: SkuInput): Result<{ id: number }> {
   return { ok: true, id };
 }
 
-/** Adds a checked, new SKU and its first stock number. Must run inside a transaction. */
-export function insertSku(ctx: Ctx, input: SkuInput, countedAt: string | null): number {
-  const row = one<{ id: number }>(ctx.db, 'INSERT INTO skus (sku, name, quantity, buffer, updated_at, counted_at) VALUES (?, ?, ?, ?, ?, ?) RETURNING id',
-    input.sku.trim(), input.name.trim(), input.quantity, input.buffer, nowIso(ctx), countedAt);
+function findSku(db: Db, sku: string): SkuRow | undefined {
+  return one<SkuRow>(db, 'SELECT * FROM skus WHERE upper(trim(sku)) = ?', normalizeSku(sku));
+}
+
+/**
+ * Adds a checked, new SKU and its first stock number. countedAt is when that number was true, and countedFrom the shop
+ * variant it was read from: such a number says nothing about the orders of other shops. Must run inside a transaction.
+ */
+export function insertSku(ctx: Ctx, input: SkuInput, countedAt: string | null, countedFrom: VariantTarget | null = null): number {
+  const row = one<{ id: number }>(ctx.db, 'INSERT INTO skus (sku, name, quantity, buffer, updated_at, counted_at, counted_from) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id',
+    input.sku.trim(), input.name.trim(), input.quantity, input.buffer, nowIso(ctx), countedAt,
+    countedFrom && variantRef(countedFrom.platform, countedFrom.shopId, itemKey(countedFrom.productId, countedFrom.variantId)));
   if (!row) throw new Error('sku insert failed');
   recordEdit(ctx, row.id, 'created', 0, input.quantity);
   return row.id;
@@ -150,15 +160,82 @@ export function suggestMappings(db: Db): Array<{ platform: Platform; shop_id: st
 export function confirmMapping(ctx: Ctx, target: MappingTarget): Result {
   const checked = checkMapping(ctx.db, target);
   if (!checked.ok) return checked;
-  const { sku, variant } = checked;
-
-  transaction(ctx.db, () => {
-    insertMapping(ctx, target);
-    logActivity(ctx, 'info', `${sku.sku} dipasangkan ke ${variant.product_name}${variant.variant_name ? ` (${variant.variant_name})` : ''} di ${platformLabel(target.platform)}.`);
-    const touched = applyPendingLinesForTarget(ctx, target.platform, target.shopId, target.productId, target.variantId);
-    for (const skuId of new Set([target.skuId, ...touched])) enqueueStockForSku(ctx, skuId);
-  });
+  transaction(ctx.db, () => { pairVariant(ctx, target, checked.sku.sku, checked.variant); });
   return { ok: true };
+}
+
+/** Saves a checked mapping, applies its waiting orders and queues the stock. Must run inside a transaction. */
+function pairVariant(ctx: Ctx, target: MappingTarget, sku: string, variant: VariantRow): void {
+  insertMapping(ctx, target);
+  logActivity(ctx, 'info', `${sku} dipasangkan ke ${variantTitle(variant)} di ${platformLabel(target.platform)}.`);
+  const touched = applyPendingLinesForTarget(ctx, target.platform, target.shopId, target.productId, target.variantId);
+  for (const skuId of new Set([target.skuId, ...touched])) enqueueStockForSku(ctx, skuId);
+}
+
+/**
+ * Pairs a shop variant to the SKU with the shop's own SKU text. A missing SKU is created with the stock the shop reported,
+ * which already lacks the orders made before it was read. An existing SKU keeps its stock. stock is the number the SKU
+ * starts with, quantity what is left after the orders since then. Nothing is saved when the shop gives no SKU or stock.
+ * With chosen, the seller picked the SKU text and name of a new SKU and saw that stock: an existing SKU, or another number
+ * read since then, is refused.
+ */
+export function pairFromShop(ctx: Ctx, target: VariantTarget, chosen?: { sku: string; name: string; stock: number }): Result<
+  { result: 'created'; sku: string; stock: number; quantity: number } | { result: 'paired'; sku: string } | { result: 'no_sku' } | { result: 'no_stock' }> {
+  const checked = checkVariant(ctx.db, target);
+  if (!checked.ok) return checked;
+  const { variant } = checked;
+  const code = (chosen ? chosen.sku : variant.sku ?? '').trim();
+  if (code === '' && !chosen) return { ok: true, result: 'no_sku' };
+  const existing = findSku(ctx.db, code);
+  if (existing && chosen) return { ok: false, error: 'SKU ini sudah ada.' };
+  if (existing) {
+    transaction(ctx.db, () => { pairVariant(ctx, { ...target, skuId: existing.id }, existing.sku, variant); });
+    return { ok: true, result: 'paired', sku: existing.sku };
+  }
+  const problem = unusableStock(ctx.db, target, variant);
+  if (problem !== null) return { ok: false, error: problem };
+  const stock = variant.stock_quantity;
+  if (chosen && stock !== chosen.stock) {
+    return { ok: false, error: `Stok di toko sudah berubah${stock === null ? '' : ` menjadi ${stock}`}. Belum ada yang disimpan, periksa angkanya lagi.` };
+  }
+  if (stock === null) return { ok: true, result: 'no_stock' };
+  const input = { sku: code, name: chosen?.name ?? variantTitle(variant).slice(0, 120), quantity: stock, buffer: 0 };
+  const valid = validateSku(input);
+  if (!valid.ok) return valid;
+  const id = transaction(ctx.db, () => {
+    const created = insertSku(ctx, input, variant.refreshed_at, target);
+    logActivity(ctx, 'info', `SKU ${code} dibuat dengan stok ${stock} dari ${platformLabel(target.platform)}.`);
+    pairVariant(ctx, { ...target, skuId: created }, code, variant);
+    return created;
+  });
+  return { ok: true, result: 'created', sku: code, stock, quantity: getSku(ctx.db, id)!.quantity };
+}
+
+/** The shop's stock as last read, or the number sent after that read. */
+export function shopStock(db: Db, platform: Platform, shopId: string, v: Pick<VariantRow, 'product_id' | 'variant_id' | 'stock_quantity' | 'refreshed_at'>): number | null {
+  return sentSince(db, platform, shopId, v) ?? v.stock_quantity;
+}
+
+function sentSince(db: Db, platform: Platform, shopId: string, v: Pick<VariantRow, 'product_id' | 'variant_id' | 'refreshed_at'>): number | null {
+  const sent = one<{ payload: string; updated_at: string }>(db, `SELECT payload, updated_at FROM outbox
+    WHERE kind = 'stock' AND status = 'sent' AND platform = ? AND shop_id = ? AND product_id = ? AND variant_id = ? ORDER BY updated_at DESC LIMIT 1`,
+  platform, shopId, v.product_id, v.variant_id);
+  return sent && sent.updated_at > v.refreshed_at ? (JSON.parse(sent.payload) as { quantity: number }).quantity : null;
+}
+
+/** Why the last read stock of a variant cannot start a new SKU, or null when it can. A newer product read solves both. */
+function unusableStock(db: Db, { platform, shopId }: VariantTarget, v: VariantRow): string | null {
+  // Orders from before the first order read never move stock, so one made after the product read would be in neither number.
+  const reads = one<{ capabilities: string }>(db, 'SELECT capabilities FROM shops WHERE platform = ? AND shop_id = ?', platform, shopId)?.capabilities.split(',').includes('orders');
+  const connectedAt = getSetting(db, `baseline_at:${platform}:${shopId}`);
+  if (reads && (getSetting(db, `baseline:${platform}:${shopId}`) !== '1' || (connectedAt !== null && connectedAt > v.refreshed_at))) {
+    return 'Pesanan toko ini belum selesai dimuat saat stoknya dibaca. Tunggu pesanan selesai dimuat, muat ulang produk, lalu coba lagi. Kalau tetap tidak bisa, buat SKU di halaman Stok, lalu pasangkan.';
+  }
+  // Orders counted on the SKU this variant had before stay there, so the number has to be from after them.
+  const moved = one(db, `SELECT 1 FROM stock_movements WHERE platform = ? AND shop_id = ? AND item_key = ? AND created_at >= ? LIMIT 1`,
+    platform, shopId, itemKey(v.product_id, v.variant_id), v.refreshed_at);
+  return moved || sentSince(db, platform, shopId, v) !== null
+    ? 'Stok produk ini sudah berubah sejak terakhir dibaca dari toko. Muat ulang produk, lalu coba lagi.' : null;
 }
 
 /**
@@ -197,21 +274,31 @@ function insertMapping(ctx: Ctx, target: MappingTarget): void {
     target.platform, target.shopId, target.productId, target.variantId, target.skuId, nowIso(ctx));
 }
 
-function checkMapping(db: Db, target: MappingTarget): Result<{ sku: SkuRow; variant: { product_name: string; variant_name: string | null } }> {
+interface VariantRow { product_id: string; variant_id: string; product_name: string; variant_name: string | null; sku: string | null; stock_quantity: number | null; refreshed_at: string }
+
+const variantTitle = (v: VariantRow) => `${v.product_name}${v.variant_name ? ` (${v.variant_name})` : ''}`;
+
+function checkMapping(db: Db, target: MappingTarget): Result<{ sku: SkuRow; variant: VariantRow }> {
   const sku = getSku(db, target.skuId);
   if (!sku) return { ok: false, error: 'SKU tidak ditemukan.' };
-  const variant = one<{ product_name: string; variant_name: string | null }>(db,
-    'SELECT product_name, variant_name FROM variants WHERE platform = ? AND shop_id = ? AND product_id = ? AND variant_id = ?',
+  const checked = checkVariant(db, target);
+  return checked.ok ? { ok: true, sku, variant: checked.variant } : checked;
+}
+
+/** The variant must be loaded and not paired yet. */
+function checkVariant(db: Db, target: VariantTarget): Result<{ variant: VariantRow }> {
+  const variant = one<VariantRow>(db,
+    'SELECT product_id, variant_id, product_name, variant_name, sku, stock_quantity, refreshed_at FROM variants WHERE platform = ? AND shop_id = ? AND product_id = ? AND variant_id = ?',
     target.platform, target.shopId, target.productId, target.variantId);
   if (!variant) return { ok: false, error: 'Varian belum dimuat. Muat ulang produk toko dulu.' };
   const existing = one<{ sku_id: number }>(db,
     'SELECT sku_id FROM mappings WHERE platform = ? AND shop_id = ? AND product_id = ? AND variant_id = ?',
     target.platform, target.shopId, target.productId, target.variantId);
   if (existing) return { ok: false, error: 'Varian ini sudah dipasangkan ke SKU lain.' };
-  return { ok: true, sku, variant };
+  return { ok: true, variant };
 }
 
-export function removeMapping(ctx: Ctx, target: { platform: Platform; shopId: string; productId: string; variantId: string }): Result {
+export function removeMapping(ctx: Ctx, target: VariantTarget): Result {
   transaction(ctx.db, () => {
     const removed = run(ctx.db, 'DELETE FROM mappings WHERE platform = ? AND shop_id = ? AND product_id = ? AND variant_id = ?',
       target.platform, target.shopId, target.productId, target.variantId);
@@ -229,16 +316,22 @@ export function itemKey(productId: string, variantId: string): string {
   return `${productId}|${variantId}`;
 }
 
+function variantRef(platform: Platform, shopId: string, key: string): string {
+  return `${platform}|${shopId}|${key}`;
+}
+
 /**
  * Brings the stock movements of an order in line with its current state, per product variant: the
  * net counted quantity becomes the ordered quantity while the order is a real one (stockEffect), and zero when
  * it is cancelled or when the item was removed. Only the difference moves stock, so repeating this call, or
  * running it on events that arrive out of order, cannot lower or restore stock twice.
- * A counted item stays with the SKU it was counted on. An item that was already in an imported stock number starts from
- * that quantity (a baseline row), so only what changes afterwards moves stock. Must run inside a transaction.
+ * A counted item stays with the SKU it was counted on. An item that was already in a stock number from a file or from this
+ * shop variant starts from that quantity (a baseline row), so only what changes afterwards moves stock. A change from before
+ * the number was true that is heard of later gets a baseline row with the difference, which can be negative. Must run inside
+ * a transaction. added names items that this read of the order found for the first time on an order known before.
  * Returns the SKU ids whose stock changed.
  */
-export function reconcileOrderStock(ctx: Ctx, platform: Platform, shopId: string, orderId: string): Set<number> {
+export function reconcileOrderStock(ctx: Ctx, platform: Platform, shopId: string, orderId: string, added: ReadonlySet<string> = new Set()): Set<number> {
   const touched = new Set<number>();
   const order = one<OrderState & OrderMoments>(ctx.db,
     'SELECT platform, status, platform_status, created_at, source_updated_at, paid_at FROM orders WHERE platform = ? AND shop_id = ? AND order_id = ?', platform, shopId, orderId);
@@ -264,11 +357,12 @@ export function reconcileOrderStock(ctx: Ctx, platform: Platform, shopId: string
     if (active) item.ordered += line.quantity;
     items.set(key, item);
   }
-  const counted = new Map<string, { net: number; seq: number; skuId: number | null }>();
+  const counted = new Map<string, { net: number; seq: number; skuId: number | null; started: boolean }>();
   for (const m of all<{ item_key: string; kind: string; seq: number; sku_id: number | null; quantity: number }>(ctx.db,
     'SELECT item_key, kind, seq, sku_id, quantity FROM stock_movements WHERE platform = ? AND shop_id = ? AND order_id = ? ORDER BY id',
     platform, shopId, orderId)) {
-    const c = counted.get(m.item_key) ?? { net: 0, seq: 0, skuId: null };
+    const c = counted.get(m.item_key) ?? { net: 0, seq: 0, skuId: null, started: false };
+    if (m.kind === 'baseline') c.started = true;
     c.net += m.kind === 'restore' ? -m.quantity : m.quantity;
     c.seq = Math.max(c.seq, m.seq);
     c.skuId = m.sku_id;
@@ -277,20 +371,29 @@ export function reconcileOrderStock(ctx: Ctx, platform: Platform, shopId: string
 
   for (const [key, item] of items) {
     if (counted.has(key) || item.mapped === null) continue;
-    const countedAt = getSku(ctx.db, item.mapped)?.counted_at ?? null;
-    if (countedAt === null || !madeBefore(order, countedAt)) continue;
-    const net = takenAt(ctx.db, platform, shopId, orderId, active, order.paid_at, countedAt) ? item.listed : 0;
+    const moment = countedMoment(ctx.db, item.mapped, platform, shopId, key)?.sure ?? null;
+    if (moment === null || !madeBefore(order, moment)) continue;
+    // Put on the order after the number was true, or nobody knows when.
+    const addedLater = added.has(key) && !notAfter(order.source_updated_at, moment);
+    const net = !addedLater && takenAt(ctx.db, platform, shopId, orderId, active, order.paid_at, moment) ? item.listed : 0;
     insertMovement(ctx, platform, shopId, orderId, key, 'baseline', 0, item.mapped, net);
-    counted.set(key, { net, seq: 0, skuId: item.mapped });
+    counted.set(key, { net, seq: 0, skuId: item.mapped, started: true });
   }
 
   for (const key of new Set([...items.keys(), ...counted.keys()])) {
     const item = items.get(key);
-    const past = counted.get(key) ?? { net: 0, seq: 0, skuId: null };
+    const past = counted.get(key) ?? { net: 0, seq: 0, skuId: null, started: false };
     const diff = (item?.ordered ?? 0) - past.net;
     // Unmapped items wait until the SKU is confirmed.
     const skuId = past.net > 0 ? past.skuId : item?.mapped ?? null;
     if (diff === 0 || skuId === null) continue;
+    // Heard of only now, but already so when the number was true: that number has it, so the stock stays.
+    const moment = past.started ? countedMoment(ctx.db, skuId, platform, shopId, key) : null;
+    const limit = moment && (diff > 0 ? moment.sure : moment.latest);
+    if (limit && (notAfter(order.source_updated_at, limit) || (!active && cancelledBy(ctx.db, platform, shopId, orderId, limit)))) {
+      insertMovement(ctx, platform, shopId, orderId, key, 'baseline', past.seq + 1, skuId, diff);
+      continue;
+    }
     insertMovement(ctx, platform, shopId, orderId, key, diff > 0 ? 'sale' : 'restore', past.seq + 1, skuId, Math.abs(diff));
     run(ctx.db, 'UPDATE skus SET quantity = quantity - ?, updated_at = ? WHERE id = ?', diff, nowIso(ctx), skuId);
     const sku = getSku(ctx.db, skuId)?.sku ?? '-';
@@ -312,6 +415,34 @@ export function applyPendingLinesForTarget(ctx: Ctx, platform: Platform, shopId:
     for (const id of reconcileOrderStock(ctx, platform, shopId, row.order_id)) touched.add(id);
   }
   return touched;
+}
+
+/**
+ * Platforms may give order times in whole seconds, their clock is not exactly ours, and a product read takes a moment. What
+ * happens this close to the read counts the way that leaves less stock: too low is safer than selling goods twice.
+ */
+const READ_MARGIN_MS = 5000;
+
+/**
+ * When the first number of a SKU was true for the orders of this shop variant, or null when it says nothing about them.
+ * Goods taken by sure are certainly off a number read from a shop, and goods given back by latest may already be in it.
+ */
+function countedMoment(db: Db, skuId: number, platform: Platform, shopId: string, key: string): { sure: string; latest: string } | null {
+  const { counted_at: at, counted_from: from } = getSku(db, skuId)!;
+  if (at === null) return null;
+  if (from === null) return { sure: at, latest: at };
+  // A number read from one shop variant does not lack the orders of another one.
+  if (from !== variantRef(platform, shopId, key)) return null;
+  const shifted = (ms: number) => new Date(Date.parse(at) + ms).toISOString();
+  return { sure: shifted(-READ_MARGIN_MS), latest: shifted(READ_MARGIN_MS) };
+}
+
+const notAfter = (at: string | null, moment: string) => at !== null && Date.parse(at) <= Date.parse(moment);
+
+function cancelledBy(db: Db, platform: Platform, shopId: string, orderId: string, moment: string): boolean {
+  return all<{ at: string }>(db,
+    "SELECT at FROM order_status_events WHERE platform = ? AND shop_id = ? AND order_id = ? AND status = 'cancelled'", platform, shopId, orderId)
+    .some((e) => notAfter(e.at, moment));
 }
 
 interface OrderMoments { created_at: string | null; source_updated_at: string | null; paid_at: string | null }

@@ -210,6 +210,9 @@ export interface ImportPairPlan { pairs: ImportPair[]; already: number; problems
 /** Every write answers a message for the seller; ship, label, price and chat replies also say what happened (outcome). */
 export interface WriteAnswer { message: string; outcome?: Outcome; id?: number; orderId?: string }
 
+/** POST /api/mappings/from-shop. skipped: nothing was saved, and message says why. */
+export interface MapFromShopAnswer { message: string; skipped: boolean }
+
 /*
  * Writes (POST, JSON body):
  *   /api/shops/refresh {}                      /api/send { on: boolean }
@@ -221,6 +224,9 @@ export interface WriteAnswer { message: string; outcome?: Outcome; id?: number; 
  *     (numbers; expectedQuantity is the stock on screen, and a sale since then refuses the save)
  *   /api/mappings { platform, shopId, productId, variantId, skuId }
  *   /api/mappings/remove { platform, shopId, productId, variantId }
+ *   /api/mappings/from-shop { platform, shopId, productId, variantId, sku?, name?, stock? }  answers MapFromShopAnswer
+ *     (pairs to the SKU with the shop's SKU text, or creates it; the server uses the shop stock it read itself.
+ *     With sku, name and stock it creates that new SKU; stock is the number on screen, and another one refuses the save)
  *   /api/queue/{id}/check | retry | resend {}
  *   /api/import/skus/check | skus { countedAt: ISO time, duplicates?: "sum" | "first", rows: [{ row, sku, name?, quantity?, buffer?, cost? }] }
  *   /api/import/pairs/check { rows: [{ row, sku, shopSku?, productId?, variantId?, platform?, shopId? }] }

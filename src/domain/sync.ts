@@ -3,7 +3,7 @@ import { CuanApiError } from '../cuan/api.ts';
 import type { Capability, Order, OrderSummary, Platform, Shop, WebhookEventType } from '../cuan/types.ts';
 import type { Ctx } from './context.ts';
 import { logActivity, nowIso, platformLabel } from './context.ts';
-import { reconcileOrderStock, insertMovement, stockBaselineExists } from './stock.ts';
+import { itemKey, reconcileOrderStock, insertMovement, stockBaselineExists } from './stock.ts';
 import { enqueueStockForSku } from './outbox.ts';
 
 const WINDOW_MS = 14 * 24 * 3600 * 1000; // API allows at most 15 days per order query
@@ -221,13 +221,18 @@ export function recordOrder(ctx: Ctx, platform: Platform, shopId: string, order:
 
   // Lines are replaced; stock movements keep the quantity they were counted with. A product found for a variant earlier
   // stays, also when the product is gone from the shop now: losing it would look like a removed item and restore its stock.
-  const found = new Map(all<{ variant_id: string; product_id: string }>(db, `SELECT variant_id, product_id FROM order_lines
-    WHERE platform = ? AND shop_id = ? AND order_id = ? AND variant_id IS NOT NULL AND product_id IS NOT NULL`,
-  platform, shopId, order.orderId).map((l) => [l.variant_id, l.product_id]));
+  const known = all<{ variant_id: string | null; product_id: string | null }>(db,
+    'SELECT variant_id, product_id FROM order_lines WHERE platform = ? AND shop_id = ? AND order_id = ?', platform, shopId, order.orderId);
+  const found = new Map(known.flatMap((l) => (l.variant_id !== null && l.product_id !== null ? [[l.variant_id, l.product_id] as const] : [])));
+  const added = new Set<string>();
   run(db, 'DELETE FROM order_lines WHERE platform = ? AND shop_id = ? AND order_id = ?', platform, shopId, order.orderId);
   order.items.forEach((item, index) => {
     const productId = item.productId ?? (item.variantId === null ? null
       : found.get(item.variantId) ?? productOfVariant(db, platform, shopId, item.variantId));
+    if (known.length > 0 && productId !== null && item.variantId !== null
+      && !known.some((l) => l.variant_id === item.variantId && (l.product_id === null || l.product_id === productId))) {
+      added.add(itemKey(productId, item.variantId));
+    }
     run(db, `INSERT INTO order_lines (platform, shop_id, order_id, line_no, product_id, variant_id, sku, name, quantity, price_amount, price_currency)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     platform, shopId, order.orderId, index + 1, productId, item.variantId, item.sku, item.name.slice(0, 200), item.quantity,
@@ -246,7 +251,7 @@ export function recordOrder(ctx: Ctx, platform: Platform, shopId: string, order:
     if (!stockBaselineExists(db, platform, shopId, order.orderId)) insertMovement(ctx, platform, shopId, order.orderId, '', 'baseline', 1, null, 0);
     return true;
   }
-  for (const skuId of reconcileOrderStock(ctx, platform, shopId, order.orderId)) {
+  for (const skuId of reconcileOrderStock(ctx, platform, shopId, order.orderId, added)) {
     enqueueStockForSku(ctx, skuId);
   }
   return true;
@@ -312,10 +317,12 @@ export async function refreshOrder(ctx: Ctx, platform: Platform, shopId: string,
 export async function syncProducts(ctx: Ctx, platform: Platform, shopId: string): Promise<SyncOutcome> {
   if (!shopCaps(ctx.db, platform, shopId).has('products')) return 'disabled';
   return withScope(ctx, scopeProducts(platform, shopId), async () => {
-    const collected: Array<{ productId: string; productName: string; variantId: string; variantName: string | null; sku: string | null; priceAmount: string | null; priceCurrency: string | null; stock: number | null }> = [];
+    const collected: Array<{ productId: string; productName: string; variantId: string; variantName: string | null; sku: string | null; priceAmount: string | null; priceCurrency: string | null; stock: number | null; readAt: string }> = [];
     let cursor: string | null = null;
     for (let page = 0; ; page++) {
       if (page >= MAX_PAGES) throw new CuanApiError('TOO_MANY_PAGES', 0, false, 'TOO_MANY_PAGES');
+      // Taken before the call: an order made while the shop answers may be missing from its stock number, so it counts as later.
+      const readAt = nowIso(ctx);
       const answer = await ctx.api.listProducts(platform, shopId, cursor);
       for (const product of answer.products) {
         for (const variant of product.variants) {
@@ -328,6 +335,7 @@ export async function syncProducts(ctx: Ctx, platform: Platform, shopId: string)
             priceAmount: variant.price?.amount ?? null,
             priceCurrency: variant.price?.currency ?? null,
             stock: variant.stock === null ? null : variant.stock.reduce((sum, s) => sum + s.quantity, 0),
+            readAt,
           });
         }
       }
@@ -340,7 +348,7 @@ export async function syncProducts(ctx: Ctx, platform: Platform, shopId: string)
         run(ctx.db, `INSERT INTO variants (platform, shop_id, product_id, variant_id, product_name, variant_name, sku, price_amount, price_currency, stock_quantity, refreshed_at)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         platform, shopId, row.productId, row.variantId, row.productName, row.variantName, row.sku,
-        row.priceAmount, row.priceCurrency, row.stock, nowIso(ctx));
+        row.priceAmount, row.priceCurrency, row.stock, row.readAt);
       }
       resolveWaitingLines(ctx, platform, shopId);
     });
