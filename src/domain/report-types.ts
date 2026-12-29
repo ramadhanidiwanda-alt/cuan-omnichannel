@@ -187,6 +187,7 @@ export interface OperationsReport extends ReportBase {
   }
 }
 
+export interface MaybeCompare { value: number | null; before: number | null }
 /*
  * GET /api/reports/affiliate, with the same address as the other reports.
  * Orders that came through an affiliate and were placed in the period, without cancelled ones. sales is what the buyer pays after refunds;
@@ -202,20 +203,21 @@ export interface AffiliateReport {
   /** Chosen shops without affiliate data. */
   shopsWithout: Array<ShopRef & { name: string | null }>
   sync: SyncState
-  sales: Compare
-  orders: Compare
+  /** A value of null is not known: no day of the period was read, or no order tells the amount. */
+  sales: MaybeCompare
+  orders: MaybeCompare
   /** final is the part of value the platform has settled; the rest can still change. */
-  commission: Compare & { final: number }
+  commission: MaybeCompare & { final: number }
   cancelled: number
   /** Products of an order without a sales amount or a commission. They are missing from the sums. */
   withoutAmount: number
   otherCurrency: number
-  days: Array<{ date: string; sales: number; commission: number }>
-  /** By sales, at most 50. creator is null when the platform does not name one. */
-  creators: Array<{ creator: string | null; orders: number; units: number; sales: number; commission: number }>
+  days: Array<{ date: string; sales: number | null; commission: number | null }>
+  /** By sales, at most 50. creator is null when the platform does not name one. Amounts no order tells are null. */
+  creators: Array<{ creator: string | null; orders: number; units: number; sales: number | null; commission: number | null }>
   creatorCount: number
   /** By sales, at most 20. */
-  products: Array<ShopRef & { productId: string; name: string | null; orders: number; units: number; sales: number; commission: number }>
+  products: Array<ShopRef & { productId: string; name: string | null; orders: number; units: number; sales: number | null; commission: number | null }>
   /** The newest 100, cancelled ones included. */
   rows: Array<ShopRef & {
     orderId: string; name: string | null; productId: string; quantity: number; creator: string | null; status: "pending" | "completed" | "cancelled"

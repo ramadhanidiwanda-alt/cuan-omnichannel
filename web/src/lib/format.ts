@@ -70,6 +70,10 @@ export function orderPath(shop: ShopRef, orderId: string): string {
   return `/pesanan/${shop.platform}/${encodeURIComponent(shop.shopId)}/${encodeURIComponent(orderId)}`
 }
 
+export function chatPath(shop: ShopRef, conversationId: string): string {
+  return `/chat?toko=${encodeURIComponent(shopKey(shop))}&percakapan=${encodeURIComponent(conversationId)}`
+}
+
 const day = new Intl.DateTimeFormat("id-ID", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Jakarta" })
 /** "Kamis, 24 Desember 2026" */
 export function today(): string {

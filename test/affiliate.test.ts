@@ -24,7 +24,7 @@ const row = (orderId: string, days: number, more: Partial<AffiliateOrder> = {}):
 class AffiliateApi extends DemoApi {
   rows: AffiliateOrder[] = [];
   asked: RangeQuery[] = [];
-  failOnPage: { cursor: string; error: Error } | null = null;
+  failOnPage: { cursor: string | null; error: Error } | null = null;
   override async listAffiliateOrders(query: RangeQuery) {
     this.asked.push(query);
     if (this.failOnPage && query.cursor === this.failOnPage.cursor) throw this.failOnPage.error;
@@ -68,6 +68,19 @@ test('affiliate: an old commission that becomes final is seen within a day, and 
   assert.deepEqual(stored(h), ['OLD completed final']);
 });
 
+test('affiliate: when the daily reading of open orders fails, the next run does it', async () => {
+  const { h, api } = await shop([row('OLD', 60)]);
+  await syncAffiliate(h.ctx, ...SHOPEE);
+  api.rows = [row('OLD', 60, { status: 'completed', commissionState: 'final' })];
+  h.advance(DAY + 1000);
+  api.failOnPage = { cursor: null, error: new CuanTransportError('timeout') };
+  assert.equal(await syncAffiliate(h.ctx, ...SHOPEE), 'failed');
+  api.failOnPage = null;
+  h.advance(3600_000);
+  await syncAffiliate(h.ctx, ...SHOPEE);
+  assert.deepEqual(stored(h), ['OLD completed final']);
+});
+
 test('affiliate: a page that fails keeps the old rows and the run is read again in full', async () => {
   const { h, api } = await shop([row('A', 1), row('B', 1.1), row('C', 1.2)]);
   await syncAffiliate(h.ctx, ...SHOPEE);
@@ -107,22 +120,24 @@ test('affiliate report: sums, creators and what is missing', async () => {
   assert.deepEqual(body.commission, { value: 12000, before: 8000, final: 4000 });
   assert.deepEqual([body.cancelled, body.withoutAmount, body.otherCurrency, body.rowCount], [1, 1, 1, 5]);
   assert.deepEqual(body.creators, [
-    { creator: 'budi', orders: 1, units: 3, sales: 300000, commission: 0 },
+    { creator: 'budi', orders: 1, units: 3, sales: 300000, commission: null },
     { creator: 'rina', orders: 1, units: 2, sales: 150000.5, commission: 12000 },
   ]);
   assert.equal(body.days.length, 7);
-  assert.equal(body.days.reduce((sum, d) => sum + d.sales, 0), body.sales.value);
+  assert.equal(body.days.reduce((sum, d) => sum + (d.sales ?? 0), 0), body.sales.value);
   assert.equal(body.rows.find((r) => r.orderId === 'B')!.commission, null, 'not told is not zero');
   assert.equal(body.rows.find((r) => r.orderId === 'D')!.sales, null);
 });
 
 test('affiliate report: nothing is compared with days that were never read', async () => {
   const { h } = await shop([row('A', 1)]);
-  assert.deepEqual((await near(h)).body.sales, { value: 0, before: null });
+  const unread = (await near(h)).body;
+  assert.deepEqual([unread.sales, unread.orders, unread.commission.value], [{ value: null, before: null }, { value: null, before: null }, null], 'not read is not zero');
   assert.equal((await near(h)).body.sync.state, null);
   await syncAffiliate(h.ctx, ...SHOPEE);
   assert.equal((await near(h)).body.dataFrom, '2026-09-26');
   assert.equal((await near(h)).body.sales.before, 0);
+  assert.equal((await report(h, 'from=2026-09-01&to=2026-09-10&shop=shopee:demo-shopee-1')).body.sales.value, null, 'before the first read day');
   assert.equal((await report(h, 'from=2026-10-20&to=2026-12-24&shop=shopee:demo-shopee-1')).body.sales.before, null);
 });
 

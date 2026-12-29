@@ -157,6 +157,8 @@ export interface Change extends ShopRef {
   id: number
   kind: "stock" | "price" | "ship" | "label" | "message"
   orderId: string | null
+  /** Only for a chat reply. */
+  conversationId: string | null
   summary: string
   status: ChangeStatus
   note: string | null

@@ -41,7 +41,7 @@ export async function syncFinance(ctx: Ctx, platform: Platform, shopId: string):
         }
       });
       return page.nextCursor;
-    }, openPayoutsDue(ctx, platform, shopId));
+    }, { key: `payouts_open_read:${platform}:${shopId}`, oldest: () => oldestOpenPayout(ctx.db, platform, shopId) });
     if (failure !== null) throw failure;
   });
 }
@@ -151,22 +151,16 @@ function oldestOpenPayout(db: Db, platform: Platform, shopId: string): number {
   return at === null ? Infinity : at * 1000;
 }
 
-/** The open payouts are looked for once a day, because one that never closes would make every run read 90 days. */
-function openPayoutsDue(ctx: Ctx, platform: Platform, shopId: string): number {
-  return dailyMark(ctx, `payouts_open_read:${platform}:${shopId}`) ? oldestOpenPayout(ctx.db, platform, shopId) : Infinity;
-}
-
-/** True once a day for one key. */
-export function dailyMark(ctx: Ctx, key: string): boolean {
+/**
+ * Reads 90 days the first time, later from the last success with an overlap. Once a day it starts at the oldest row that is still
+ * open when that is earlier (90 days at most); not in every run, because a row that never closes would make each one read 90 days.
+ * The marks move only after every page was stored.
+ */
+export async function readRanges(ctx: Ctx, markKey: string, readPage: (from: string, to: string, cursor: string | null) => Promise<string | null>,
+  open?: { key: string; oldest: () => number }): Promise<void> {
   const now = ctx.clock().getTime();
-  if (now - (readMark(ctx.db, key) ?? 0) < DAY_MS) return false;
-  setSetting(ctx.db, key, new Date(now).toISOString());
-  return true;
-}
-
-/** Reads 90 days the first time, later from the last success with an overlap, or from `since` when that is earlier (90 days at most). The mark moves only after every page was stored. */
-export async function readRanges(ctx: Ctx, markKey: string, readPage: (from: string, to: string, cursor: string | null) => Promise<string | null>, since = Infinity): Promise<void> {
-  const now = ctx.clock().getTime();
+  const daily = open !== undefined && now - (readMark(ctx.db, open.key) ?? 0) >= DAY_MS;
+  const since = daily ? open.oldest() : Infinity;
   const mark = readMark(ctx.db, markKey);
   const start = mark === null ? now - FIRST_MS : Math.min(mark - OVERLAP_MS, Math.max(since, now - FIRST_MS));
   for (let from = start; from < now; from += WINDOW_MS) {
@@ -179,6 +173,7 @@ export async function readRanges(ctx: Ctx, markKey: string, readPage: (from: str
     }
   }
   setSetting(ctx.db, markKey, new Date(now).toISOString());
+  if (daily) setSetting(ctx.db, open.key, new Date(now).toISOString());
 }
 
 function readMark(db: Db, key: string): number | null {

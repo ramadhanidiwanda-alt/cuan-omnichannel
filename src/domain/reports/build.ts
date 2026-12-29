@@ -412,8 +412,6 @@ function cash(db: Db, scope: Scope): FinanceReport['cash'] {
   };
 }
 
-/** One state for the money data of all chosen shops: the worst one, and the oldest moment all of them were read. */
-
 // ---- stock ------------------------------------------------------------------
 
 /** Master stock belongs to all shops, so one shop is widened to its whole side. Shopee sales are never added to others. */

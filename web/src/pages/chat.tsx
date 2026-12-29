@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useState } from "react"
 import { InfoIcon, MessageCircleIcon, RefreshCwIcon, StoreIcon } from "lucide-react"
 import { Link, useNavigate, useSearchParams } from "react-router"
 
@@ -12,10 +12,10 @@ import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
 import { useWide } from "@/hooks/use-wide"
 import { shopApi, type ChatData, type Shop } from "@/lib/api"
-import { ago, shopKey, shopName, shortShopName } from "@/lib/format"
+import { ago, chatPath, shopKey, shopName, shortShopName } from "@/lib/format"
 import { usePages, useSession } from "@/lib/queries"
 import { useOpenRow } from "@/lib/use-panel"
-import { rememberShop, useSelectedShop } from "@/lib/use-shop"
+import { useSelectedShop } from "@/lib/use-shop"
 
 export function ChatPage() {
   const { query, shops, shop, select } = useSelectedShop("chat")
@@ -40,7 +40,6 @@ function ShopChat({ shop, shops, all, onShop }: { shop: Shop; shops: Shop[]; all
   const sendOn = useSession().data?.sendOn ?? false
   const [show, setShow] = useState<"all" | "waiting">("all")
   const opened = params.get("percakapan")
-  useEffect(() => rememberShop(shop), [shop])
 
   const list = usePages<ChatData>(`${shopApi(shop)}/chat`, 120_000)
   const pages = list.data?.pages
@@ -48,7 +47,8 @@ function ShopChat({ shop, shops, all, onShop }: { shop: Shop; shops: Shop[]; all
   const conversations = [...new Map((pages ?? []).flatMap((p) => p.conversations).map((c) => [c.conversationId, c])).values()]
   const waiting = conversations.filter(isWaiting)
   const rows = show === "waiting" ? waiting : conversations
-  const current = useOpenRow(show, opened, rows[0]?.conversationId ?? null)
+  // One list for both filters: switching them must not close the conversation, and the reply being written, on the right.
+  const current = useOpenRow("chat", opened, rows[0]?.conversationId ?? null)
   const open = conversations.find((c) => c.conversationId === current)
   const base = `/chat?toko=${encodeURIComponent(shopKey(shop))}`
   const without = all.filter((s) => !s.caps.includes("chat"))
@@ -80,10 +80,11 @@ function ShopChat({ shop, shops, all, onShop }: { shop: Shop; shops: Shop[]; all
       onBack={() => void navigate(base)}
     >
       {!pages ? (list.error ? null : <LoadingRows />) : rows.length ? (
-        <ConversationList rows={rows} active={current} linkTo={(id) => `${base}&percakapan=${encodeURIComponent(id)}`} replace={wide} />
+        <ConversationList rows={rows} active={current} linkTo={(id) => chatPath(shop, id)} replace={wide} />
       ) : show === "waiting" ? (
         <EmptyState icon={MessageCircleIcon} title="Tidak ada yang perlu dibalas">{list.hasNextPage ? "Dihitung dari percakapan yang sudah dimuat." : null}</EmptyState>
-      ) : <EmptyState icon={MessageCircleIcon} title="Belum ada percakapan">Chat dari pembeli muncul di sini.</EmptyState>}
+      ) : list.hasNextPage ? <EmptyState icon={MessageCircleIcon} title="Tidak ada percakapan di bagian ini">Muat percakapan sebelumnya untuk melihat yang lain.</EmptyState>
+        : <EmptyState icon={MessageCircleIcon} title="Belum ada percakapan">Chat dari pembeli muncul di sini.</EmptyState>}
       {list.hasNextPage ? <Button variant="outline" className="mx-auto my-4 flex" disabled={list.isFetchingNextPage} onClick={() => void list.fetchNextPage()}>{list.isFetchingNextPage ? <Spinner /> : null}Muat percakapan sebelumnya</Button> : null}
     </Workspace>
   )

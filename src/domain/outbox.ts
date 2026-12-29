@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { all, getSetting, one, run, setSetting, transaction, type Db } from '../db.ts';
 import { CuanApiError, CuanTransportError } from '../cuan/api.ts';
-import type { Platform, Variant } from '../cuan/types.ts';
+import type { Platform, Variant, Write } from '../cuan/types.ts';
 import type { Ctx } from './context.ts';
 import { logActivity, nowIso, platformLabel } from './context.ts';
 import { getSku } from './stock.ts';
@@ -20,6 +20,8 @@ export interface OutboxRow {
   order_id: string | null;
   sku_id: number | null;
   conversation_id: string | null;
+  expires_at: string | null;
+  message_id: string | null;
   payload: string;
   summary: string;
   status: OutboxStatus;
@@ -36,8 +38,10 @@ export interface OutboxRow {
 /** Attempts before a retryable change is parked as failed. */
 export const MAX_ATTEMPTS = 5;
 const BACKOFF_SECONDS = [60, 300, 900, 3600];
-/** A reply that waited longer than this after its turn no longer fits the conversation and is dropped, never sent late. */
+/** A reply is sent within this time after the seller wrote or retried it, or not at all: later it may no longer fit the conversation. */
 const MESSAGE_WAIT_MS = 30 * 60_000;
+/** The text of a failed reply is kept this long for a retry. */
+const MESSAGE_KEEP_MS = 24 * 3600_000;
 /** How far the clock of the shop may differ from ours when a reply is looked for. */
 const CLOCK_SLACK_MS = 60_000;
 
@@ -172,10 +176,13 @@ export function enqueueMessage(ctx: Ctx, input: { platform: Platform; shopId: st
   const { platform, shopId, conversationId, text } = input;
   const open = openMessage(ctx.db, platform, shopId, conversationId);
   if (open) {
-    // A reply that was only recorded never left this server, so the seller may write another one.
-    if (open.status !== 'pending' || open.attempts > 0 || sendEnabled(ctx.db)) return null;
+    // A waiting reply is known not to have reached the shop, and with sending off nothing will send it now.
+    if (open.status !== 'pending' || sendEnabled(ctx.db)) return null;
     drop(ctx, open.id, 'Diganti balasan yang lebih baru.');
   }
+  // An older answer must not follow a newer one, so failed ones can no longer be retried.
+  for (const { id } of all<{ id: number }>(ctx.db, `SELECT id FROM outbox WHERE kind = 'message' AND status = 'failed'
+    AND platform = ? AND shop_id = ? AND conversation_id = ?`, platform, shopId, conversationId)) drop(ctx, id, 'Diganti balasan yang lebih baru.');
   return enqueueWrite(ctx, {
     kind: 'message', platform, shopId, conversationId, payload: { text },
     summary: `Balasan chat …${conversationId.slice(-4)} di ${platformLabel(platform)} (${shopId})`,
@@ -186,6 +193,27 @@ export function enqueueMessage(ctx: Ctx, input: { platform: Platform; shopId: st
 /** Closes a reply that will not be sent, together with its text. */
 function drop(ctx: Ctx, id: number, note: string): void {
   run(ctx.db, `UPDATE outbox SET status = 'superseded', payload = '{}', error_note = ?, updated_at = ? WHERE id = ?`, note, nowIso(ctx), id);
+}
+
+const expiry = (ctx: Ctx): string => new Date(ctx.clock().getTime() + MESSAGE_WAIT_MS).toISOString();
+
+/** Closes replies whose time is over. Runs also while sending is off, so no text stays here for longer than it is useful. */
+function expireMessages(ctx: Ctx): void {
+  const now = nowIso(ctx);
+  for (const row of all<OutboxRow>(ctx.db, `SELECT * FROM outbox WHERE kind = 'message' AND status = 'pending' AND expires_at <= ?`, now)) {
+    if (row.attempts === 0 && !sendEnabled(ctx.db)) {
+      drop(ctx, row.id, 'Hanya dicatat di mode uji, tidak dikirim. Teksnya sudah dihapus.');
+      continue;
+    }
+    // The seller expected this one to arrive, so it stays in view.
+    run(ctx.db, `UPDATE outbox SET status = 'failed', error_note = 'Terlalu lama menunggu, jadi tidak dikirim. Coba lagi kalau masih sesuai.', updated_at = ? WHERE id = ?`, now, row.id);
+    logActivity(ctx, 'error', `Tidak dikirim karena terlalu lama menunggu: ${row.summary}.`);
+  }
+  const old = new Date(ctx.clock().getTime() - MESSAGE_KEEP_MS).toISOString();
+  for (const { id, summary } of all<OutboxRow>(ctx.db, `SELECT * FROM outbox WHERE kind = 'message' AND status = 'failed' AND updated_at <= ?`, old)) {
+    drop(ctx, id, 'Gagal dikirim dan tidak dicoba lagi dalam sehari. Teksnya sudah dihapus.');
+    logActivity(ctx, 'warn', `Ditutup tanpa terkirim: ${summary}.`);
+  }
 }
 
 interface EnqueueInput {
@@ -219,10 +247,10 @@ function enqueueWrite(ctx: Ctx, input: EnqueueInput): number | null {
   }
   const now = nowIso(ctx);
   const result = ctx.db.prepare(`INSERT INTO outbox
-    (idempotency_key, kind, platform, shop_id, product_id, variant_id, order_id, conversation_id, sku_id, payload, summary, status, attempts, next_attempt_at, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 0, ?, ?, ?)`).run(
+    (idempotency_key, kind, platform, shop_id, product_id, variant_id, order_id, conversation_id, expires_at, sku_id, payload, summary, status, attempts, next_attempt_at, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 0, ?, ?, ?)`).run(
     `omni-${randomUUID()}`, input.kind, input.platform, input.shopId,
-    input.productId ?? null, input.variantId ?? null, input.orderId ?? null, input.conversationId ?? null, input.skuId ?? null,
+    input.productId ?? null, input.variantId ?? null, input.orderId ?? null, input.conversationId ?? null, input.kind === 'message' ? expiry(ctx) : null, input.skuId ?? null,
     payloadJson, input.summary, now, now, now);
   return Number(result.lastInsertRowid);
 }
@@ -240,6 +268,7 @@ export function supersedeTarget(ctx: Ctx, kind: OutboxKind, platform: Platform, 
 export function dispatchDue(ctx: Ctx): Promise<void> {
   if (ctx.dispatching) return ctx.dispatching;
   ctx.dispatching = (async () => {
+    expireMessages(ctx);
     if (!sendEnabled(ctx.db)) return;
     const due = all<{ id: number }>(ctx.db,
       `SELECT id FROM outbox WHERE status = 'pending' AND (next_attempt_at IS NULL OR next_attempt_at <= ?) ORDER BY id LIMIT 50`,
@@ -263,11 +292,10 @@ export function dispatchDue(ctx: Ctx): Promise<void> {
  */
 export async function sendRow(ctx: Ctx, id: number): Promise<OutboxStatus | null> {
   const waiting = getOutboxRow(ctx.db, id);
-  if (waiting?.kind === 'message' && waiting.status === 'pending'
-    && ctx.clock().getTime() - Date.parse(waiting.next_attempt_at ?? waiting.created_at) > MESSAGE_WAIT_MS) {
-    drop(ctx, id, 'Terlalu lama menunggu, jadi tidak dikirim. Tulis lagi dari halaman Chat bila masih perlu.');
-    logActivity(ctx, 'warn', `Tidak dikirim karena terlalu lama menunggu: ${waiting.summary}.`);
-    return 'superseded';
+  // Its time can run out while the rows before it are sent.
+  if (waiting?.expires_at && waiting.status === 'pending' && waiting.expires_at <= nowIso(ctx)) {
+    expireMessages(ctx);
+    return getOutboxRow(ctx.db, id)?.status ?? null;
   }
   const claimed = run(ctx.db,
     `UPDATE outbox SET status = 'sending', attempts = attempts + 1, updated_at = ? WHERE id = ? AND status = 'pending'`,
@@ -279,8 +307,8 @@ export async function sendRow(ctx: Ctx, id: number): Promise<OutboxStatus | null
   try {
     const write = await perform(ctx, row);
     // The text of a sent reply is in the shop's chat; it is not kept here.
-    run(ctx.db, `UPDATE outbox SET status = 'sent', change_id = ?, error_code = NULL, error_note = NULL, updated_at = ?, payload = CASE kind WHEN 'message' THEN '{}' ELSE payload END WHERE id = ?`,
-      write.changeId, nowIso(ctx), id);
+    run(ctx.db, `UPDATE outbox SET status = 'sent', change_id = ?, message_id = ?, error_code = NULL, error_note = NULL, updated_at = ?, payload = CASE kind WHEN 'message' THEN '{}' ELSE payload END WHERE id = ?`,
+      write.changeId, row.kind === 'message' && typeof write.result.messageId === 'string' ? write.result.messageId : null, nowIso(ctx), id);
     logActivity(ctx, 'ok', `Terkirim: ${row.summary}.`);
     return 'sent';
   } catch (error) {
@@ -322,7 +350,7 @@ function park(ctx: Ctx, row: OutboxRow, status: 'failed' | 'unknown', code: stri
   return status;
 }
 
-async function perform(ctx: Ctx, row: OutboxRow): Promise<{ changeId: string }> {
+async function perform(ctx: Ctx, row: OutboxRow): Promise<Write> {
   const payload = JSON.parse(row.payload) as Record<string, unknown>;
   const key = row.idempotency_key;
   const { platform, shop_id: shopId } = row;
@@ -359,8 +387,8 @@ export function retryFailed(ctx: Ctx, id: number): boolean {
   if (row?.order_id && (row.kind === 'ship' || row.kind === 'label')
     && openOrderAction(ctx.db, row.kind, row.platform, row.shop_id, row.order_id)) return false;
   if (row?.kind === 'message' && openMessage(ctx.db, row.platform, row.shop_id, row.conversation_id ?? '')) return false;
-  const changed = run(ctx.db, `UPDATE outbox SET status = 'pending', idempotency_key = ?, attempts = 0, next_attempt_at = ?, error_note = 'Diulang oleh pengguna.', updated_at = ?
-    WHERE id = ? AND status = 'failed'`, `omni-${randomUUID()}`, nowIso(ctx), nowIso(ctx), id);
+  const changed = run(ctx.db, `UPDATE outbox SET status = 'pending', idempotency_key = ?, attempts = 0, next_attempt_at = ?, error_note = 'Diulang oleh pengguna.', updated_at = ?,
+    expires_at = CASE kind WHEN 'message' THEN ? END WHERE id = ? AND status = 'failed'`, `omni-${randomUUID()}`, nowIso(ctx), nowIso(ctx), expiry(ctx), id);
   if (changed) logActivity(ctx, 'info', `Coba lagi: ${getOutboxRow(ctx.db, id)?.summary ?? id}.`);
   return changed > 0;
 }
@@ -386,6 +414,7 @@ export async function checkUnknown(ctx: Ctx, id: number): Promise<CheckResult | 
   if (!row || row.status !== 'unknown') return null;
   let result: CheckResult;
   let note: string;
+  let messageId: string | null = null;
   try {
     if (row.kind === 'stock' || row.kind === 'price') {
       const payload = JSON.parse(row.payload) as { productId: string; variantId: string; quantity?: number; price?: string };
@@ -424,7 +453,8 @@ export async function checkUnknown(ctx: Ctx, id: number): Promise<CheckResult | 
       result = shipped ? 'match' : 'mismatch';
       note = shipped ? 'Dicek ulang: pengiriman pesanan ini sudah diatur di toko.' : 'Pengiriman belum terlihat di toko. Tunggu beberapa menit dan periksa lagi sebelum mengatur ulang.';
     } else if (row.kind === 'message') {
-      const found = await messageArrived(ctx, row);
+      messageId = await findMessage(ctx, row);
+      const found = messageId !== null;
       result = found ? 'match' : 'mismatch';
       note = found ? 'Dicek ulang: balasan ini sudah ada di percakapan.' : 'Balasan belum terlihat di percakapan. Tunggu sebentar dan periksa lagi sebelum mengirim ulang.';
     } else {
@@ -439,8 +469,8 @@ export async function checkUnknown(ctx: Ctx, id: number): Promise<CheckResult | 
 
   transaction(ctx.db, () => {
     if (result === 'match') {
-      run(ctx.db, `UPDATE outbox SET status = 'sent', error_code = NULL, error_note = ?, check_result = 'match', updated_at = ?, payload = CASE kind WHEN 'message' THEN '{}' ELSE payload END WHERE id = ?`,
-        note, nowIso(ctx), id);
+      run(ctx.db, `UPDATE outbox SET status = 'sent', message_id = ?, error_code = NULL, error_note = ?, check_result = 'match', updated_at = ?, payload = CASE kind WHEN 'message' THEN '{}' ELSE payload END WHERE id = ?`,
+        messageId, note, nowIso(ctx), id);
       logActivity(ctx, 'ok', `Diperiksa, sudah terkirim: ${row.summary}.`);
     } else {
       run(ctx.db, `UPDATE outbox SET error_note = ?, check_result = ?, updated_at = ? WHERE id = ?`,
@@ -496,19 +526,21 @@ export function resendAfterCheck(ctx: Ctx, id: number): { ok: true; newId: numbe
   return { ok: true, newId: null };
 }
 
-/** Looks for the seller's own message with this text, from the moment the reply was written. */
-async function messageArrived(ctx: Ctx, row: OutboxRow): Promise<boolean> {
+/** The seller's own message with this text, from the moment the reply was written or retried. One that belongs to another reply does not count. */
+async function findMessage(ctx: Ctx, row: OutboxRow): Promise<string | null> {
   const { text } = JSON.parse(row.payload) as { text: string };
-  const since = Date.parse(row.created_at) - CLOCK_SLACK_MS;
+  const since = (row.expires_at ? Date.parse(row.expires_at) - MESSAGE_WAIT_MS : Date.parse(row.created_at)) - CLOCK_SLACK_MS;
+  const taken = new Set(all<{ message_id: string }>(ctx.db, `SELECT message_id FROM outbox WHERE platform = ? AND shop_id = ? AND conversation_id = ?
+    AND message_id IS NOT NULL`, row.platform, row.shop_id, row.conversation_id).map((r) => r.message_id));
   let cursor: string | null = null;
   for (let page = 0; page < 20; page++) {
     const answer = await ctx.api.listMessages(row.platform, row.shop_id, row.conversation_id ?? '', cursor);
     for (const m of answer.messages) {
       const at = Date.parse(m.sentAt ?? '');
-      if (at < since) return false;
-      if (m.from === 'seller' && m.text?.trim() === text.trim()) return true;
+      if (at < since) return null;
+      if (m.from === 'seller' && m.text?.trim() === text.trim() && !taken.has(m.messageId)) return m.messageId;
     }
-    if (answer.nextCursor === null) return false;
+    if (answer.nextCursor === null) return null;
     cursor = answer.nextCursor;
   }
   throw new CuanTransportError('Too many message pages.');

@@ -12,8 +12,10 @@ const OUTBOX = `CREATE TABLE IF NOT EXISTS outbox (
   variant_id TEXT,
   order_id TEXT,
   sku_id INTEGER REFERENCES skus(id),
-  -- Only for a chat reply.
+  -- Only for a chat reply: where it goes, until when it may be sent, and which message it became in the shop.
   conversation_id TEXT,
+  expires_at TEXT,
+  message_id TEXT,
   payload TEXT NOT NULL,
   summary TEXT NOT NULL,
   status TEXT NOT NULL CHECK (status IN ('pending', 'sending', 'sent', 'failed', 'unknown', 'superseded')),

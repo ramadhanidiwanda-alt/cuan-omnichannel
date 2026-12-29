@@ -125,7 +125,7 @@ Data Shopee tidak digabung dengan platform lain, sesuai ketentuan Shopee. Di **S
 ## Chat dan afiliasi
 
 - **Chat** dibaca langsung dari toko setiap kali halamannya dibuka dan tidak disimpan. API tidak memberi nama pembeli, jadi percakapan dibedakan dari empat angka terakhir nomornya.
-- **Balasan chat** lewat antrean yang sama dengan perubahan lain. Teksnya disimpan hanya selama balasan itu belum terkirim, lalu dihapus. Satu percakapan hanya boleh punya satu balasan yang belum pasti. Balasan yang menunggu lebih dari 30 menit tidak dikirim lagi, karena mungkin sudah tidak sesuai dengan percakapannya.
+- **Balasan chat** lewat antrean yang sama dengan perubahan lain. Teksnya disimpan hanya selama balasan itu belum terkirim atau belum pasti, lalu dihapus. Satu percakapan hanya boleh punya satu balasan yang belum pasti. Balasan yang belum terkirim 30 menit setelah ditulis tidak dikirim lagi, karena mungkin sudah tidak sesuai dengan percakapannya; teks balasan yang gagal dihapus setelah sehari. Cadangan harian yang dibuat selama itu bisa memuat teksnya.
 - **Afiliasi** memuat pesanan 90 hari ke belakang, lalu diperbarui berkala. Komisi ditandai perkiraan sampai platform menyelesaikannya. Shopee selalu dihitung sendiri.
 - Keduanya butuh izin `chat`, `chat_reply`, atau `affiliate` pada toko dan kunci API. Kalau belum ada, sambungkan ulang tokonya di Cuan Insight dan periksa akses kunci API-nya. Untuk Shopee, akun afiliasi disambungkan tersendiri.
 

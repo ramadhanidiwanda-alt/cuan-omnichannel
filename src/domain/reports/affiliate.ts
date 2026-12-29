@@ -16,8 +16,11 @@ interface Row {
   currency: string | null; commission_state: 'estimated' | 'final'; created_at: string; at: number; known: number; shop_name: string | null;
 }
 
-interface Sum { orders: Set<string>; units: number; sales: number; commission: number }
-const nothing = (): Sum => ({ orders: new Set(), units: 0, sales: 0, commission: 0 });
+/** The amounts stay null when there are orders but none of them tells it. */
+interface Sum { orders: Set<string>; units: number; sales: number | null; commission: number | null }
+const nothing = (): Sum => ({ orders: new Set(), units: 0, sales: null, commission: null });
+const plus = (sum: number | null, amount: string | null) => (amount === null ? sum : (sum ?? 0) + Number(amount));
+const amount0 = ({ orders }: Pick<Sum, 'orders'>, amount: number | null) => (amount === null ? (orders.size > 0 ? null : 0) : money(amount));
 
 /** What affiliates brought in and what they cost, from the orders the platforms report one by one. */
 export function affiliateReport(ctx: Ctx, scope: Scope, describe: (code: string | null) => string): AffiliateReport {
@@ -33,7 +36,7 @@ export function affiliateReport(ctx: Ctx, scope: Scope, describe: (code: string 
 
   const total = nothing();
   const before = nothing();
-  const days = eachDay(scope.range, (day) => ({ date: dayText(day), sales: 0, commission: 0 }));
+  const days = eachDay(scope.range, (day) => ({ date: dayText(day), sum: nothing() }));
   const creators = new Map<string | null, Sum>();
   const products = new Map<string, Sum & { row: Row }>();
   let final = 0;
@@ -55,13 +58,11 @@ export function affiliateReport(ctx: Ctx, scope: Scope, describe: (code: string 
       if (now) otherCurrency++;
       continue;
     }
-    const sales = Number(row.sales_amount ?? 0);
-    const commission = Number(row.commission_amount ?? 0);
     const add = (sum: Sum) => {
       sum.orders.add(order);
       sum.units += row.quantity;
-      sum.sales += sales;
-      sum.commission += commission;
+      sum.sales = plus(sum.sales, row.sales_amount);
+      sum.commission = plus(sum.commission, row.commission_amount);
     };
     if (!now) {
       add(before);
@@ -69,10 +70,8 @@ export function affiliateReport(ctx: Ctx, scope: Scope, describe: (code: string 
     }
     add(total);
     if (row.sales_amount === null || row.commission_amount === null) withoutAmount++;
-    if (row.commission_state === 'final') final += commission;
-    const point = days[day - scope.range.from]!;
-    point.sales += sales;
-    point.commission += commission;
+    if (row.commission_state === 'final') final += Number(row.commission_amount ?? 0);
+    add(days[day - scope.range.from]!.sum);
     let creator = creators.get(row.creator);
     if (!creator) creators.set(row.creator, creator = nothing());
     add(creator);
@@ -87,23 +86,27 @@ export function affiliateReport(ctx: Ctx, scope: Scope, describe: (code: string 
   const read = starts.filter((at) => at !== null);
   // That reading started in the middle of a day, so the next day is the first whole one.
   const dataFrom = read.length > 0 && read.length === starts.length ? Math.max(...read.map((at) => dayOf(Date.parse(at) / 1000))) + 1 : null;
-  const compare = (value: number, old: number) => ({ value: money(value), before: dataFrom !== null && scope.previous.from >= dataFrom ? money(old) : null });
-  const view = (sum: Sum) => ({ orders: sum.orders.size, units: sum.units, sales: money(sum.sales), commission: money(sum.commission) });
+  const compared = dataFrom !== null && scope.previous.from >= dataFrom;
+  // Without any read day, nothing found does not mean nothing sold.
+  const unread = shops.length > 0 && total.orders.size === 0 && (dataFrom === null || scope.range.to < dataFrom);
+  const amounts = (of: (sum: Sum) => number | null) => ({ value: unread ? null : of(total), before: compared ? of(before) : null });
+  const view = (sum: Sum) => ({ orders: sum.orders.size, units: sum.units, sales: amount0(sum, sum.sales), commission: amount0(sum, sum.commission) });
+  const bySales = (a: { sales: number | null; orders: number }, b: { sales: number | null; orders: number }) => (b.sales ?? -1) - (a.sales ?? -1) || b.orders - a.orders;
   return {
     period: periodView(scope.range), previous: periodView(scope.previous),
     available: shops.length > 0,
     dataFrom: dataFrom === null ? null : dayText(dataFrom),
     shopsWithout: scope.shops.filter((s) => !s.caps.has('affiliate')).map(refOf),
     sync: syncOf(db, shops.map((s) => scopeAffiliate(s.platform, s.shopId)), describe),
-    sales: compare(total.sales, before.sales),
-    orders: compare(total.orders.size, before.orders.size),
-    commission: { ...compare(total.commission, before.commission), final: money(final) },
+    sales: amounts((s) => amount0(s, s.sales)),
+    orders: amounts((s) => s.orders.size),
+    commission: { ...amounts((s) => amount0(s, s.commission)), final: money(final) },
     cancelled: cancelled.size, withoutAmount, otherCurrency,
-    days: days.map((d) => ({ date: d.date, sales: money(d.sales), commission: money(d.commission) })),
-    creators: [...creators].map(([creator, sum]) => ({ creator, ...view(sum) })).sort((a, b) => b.sales - a.sales || b.orders - a.orders).slice(0, MAX_CREATORS),
+    days: days.map((d) => ({ date: d.date, sales: amount0(d.sum, d.sum.sales), commission: amount0(d.sum, d.sum.commission) })),
+    creators: [...creators].map(([creator, sum]) => ({ creator, ...view(sum) })).sort(bySales).slice(0, MAX_CREATORS),
     creatorCount: creators.size,
     products: [...products.values()].map(({ row, ...sum }) => ({ platform: row.platform, shopId: row.shop_id, productId: row.product_id, name: row.shop_name ?? row.name, ...view(sum) }))
-      .sort((a, b) => b.sales - a.sales || b.orders - a.orders).slice(0, MAX_PRODUCTS),
+      .sort(bySales).slice(0, MAX_PRODUCTS),
     rows: listed.slice(0, MAX_ROWS).map((r) => {
       const rupiah = r.currency === null || r.currency === 'IDR';
       return {

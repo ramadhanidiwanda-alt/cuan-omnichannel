@@ -364,7 +364,7 @@ function stock(ctx: Ctx) {
 
 function queueView(row: OutboxRow) {
   return {
-    id: row.id, kind: row.kind, platform: row.platform, shopId: row.shop_id, orderId: row.order_id, summary: row.summary,
+    id: row.id, kind: row.kind, platform: row.platform, shopId: row.shop_id, orderId: row.order_id, conversationId: row.conversation_id, summary: row.summary,
     status: row.status, note: row.error_note, code: row.error_code, check: row.check_result, createdAt: row.created_at, updatedAt: row.updated_at,
   };
 }

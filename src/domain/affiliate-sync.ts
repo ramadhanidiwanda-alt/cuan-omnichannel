@@ -1,7 +1,7 @@
 import { getSetting, one, run, setSetting, transaction } from '../db.ts';
 import type { AffiliateOrder, Platform } from '../cuan/types.ts';
 import type { Ctx } from './context.ts';
-import { dailyMark, FIRST_MS, range, readRanges } from './finance-sync.ts';
+import { FIRST_MS, range, readRanges } from './finance-sync.ts';
 import { shopCaps, withScope, type SyncOutcome } from './sync.ts';
 
 export function scopeAffiliate(platform: Platform, shopId: string): string {
@@ -24,7 +24,7 @@ export async function syncAffiliate(ctx: Ctx, platform: Platform, shopId: string
       // Stored only once the range is complete: a failed page leaves the rows of before as they were.
       if (page.nextCursor === null) replaceRange(ctx, platform, shopId, from, to, rows);
       return page.nextCursor;
-    }, oldestOpen(ctx, platform, shopId));
+    }, { key: `affiliate_open_read:${platform}:${shopId}`, oldest: () => oldestOpen(ctx, platform, shopId) });
     if (getSetting(ctx.db, affiliateFromKey(platform, shopId)) === null) setSetting(ctx.db, affiliateFromKey(platform, shopId), first);
   });
 }
@@ -48,9 +48,8 @@ function replaceRange(ctx: Ctx, platform: Platform, shopId: string, from: string
   });
 }
 
-/** A commission becomes final weeks after the order, so once a day the reading starts at the oldest order that is still open. */
+/** A commission becomes final weeks after the order, so older orders are read again while one of them is open. */
 function oldestOpen(ctx: Ctx, platform: Platform, shopId: string): number {
-  if (!dailyMark(ctx, `affiliate_open_read:${platform}:${shopId}`)) return Infinity;
   const at = one<{ at: number | null }>(ctx.db, `SELECT MIN(unixepoch(created_at)) AS at FROM affiliate_orders
     WHERE platform = ? AND shop_id = ? AND status <> 'cancelled' AND commission_state = 'estimated'`, platform, shopId)?.at ?? null;
   return at === null ? Infinity : at * 1000;

@@ -53,7 +53,7 @@ function meaning(reply: Reply, sendOn: boolean): string {
   switch (reply.status) {
     case "pending": return sendOn ? "Menunggu dikirim ke pembeli." : "Hanya dicatat, pembeli belum menerimanya. Kalau pengiriman dinyalakan dalam 30 menit, balasan ini ikut dikirim. Balasan baru menggantikan yang ini."
     case "sending": return "Sedang dikirim."
-    case "failed": return "Belum sampai ke pembeli."
+    case "failed": return "Belum sampai ke pembeli. Coba lagi, atau tulis balasan baru sebagai gantinya."
     default: return "Pembeli mungkin sudah menerimanya. Periksa dulu sebelum mengirim lagi."
   }
 }
@@ -123,7 +123,7 @@ export function Thread({ shop, conversationId, canReply, sendOn }: {
                 {messages.map((m) => <Bubble key={m.messageId} message={m} shop={shop} />)}
                 {reply ? <OpenReply reply={reply} sendOn={sendOn} /> : null}
               </ul>
-            ) : <p className="py-10 text-center text-muted-foreground">Belum ada pesan di percakapan ini.</p>}
+            ) : <p className="py-10 text-center text-muted-foreground">{thread.hasNextPage ? "Tidak ada pesan yang bisa ditampilkan di bagian ini. Muat pesan sebelumnya." : "Belum ada pesan di percakapan ini."}</p>}
           </div>
         ) : thread.error ? null : <div className="mb-auto w-full"><LoadingRows rows={4} /></div>}
       </div>

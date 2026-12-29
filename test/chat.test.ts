@@ -107,9 +107,13 @@ test('reply: dry run records it, a newer one takes its place, and it is never se
   assert.deepEqual([getOutboxRow(h.db, first)!.status, getOutboxRow(h.db, first)!.payload], ['superseded', '{}']);
   assert.equal(((await get(h, `${BASE}/${CHAT}`)).body as any).reply.text, 'Balasan kedua');
   h.advance(31 * 60_000);
+  await dispatchDue(h.ctx);
+  assert.deepEqual([getOutboxRow(h.db, second)!.status, getOutboxRow(h.db, second)!.payload], ['superseded', '{}'], 'its text is removed while sending is off');
+  const third = write(h, 'Balasan ketiga')!;
+  h.advance(31 * 60_000);
   setSendEnabled(h.ctx, true);
   await dispatchDue(h.ctx);
-  assert.deepEqual([getOutboxRow(h.db, second)!.status, getOutboxRow(h.db, second)!.payload], ['superseded', '{}']);
+  assert.equal(getOutboxRow(h.db, third)!.status, 'failed');
   assert.equal(api.keys.length, 0);
 });
 
@@ -136,6 +140,56 @@ test('reply: a refused one keeps its text for a retry with a new key', async () 
   await dispatchDue(h.ctx);
   assert.equal(getOutboxRow(h.db, id)!.status, 'sent');
   assert.equal(new Set(api.keys).size, 2);
+});
+
+test('reply: once a newer one is written, an older failed one can no longer be sent', async () => {
+  const { h, api } = await shop();
+  api.steps = [new CuanApiError('PROVIDER_ERROR', 500, false, 'PROVIDER_ERROR')];
+  const old = write(h, 'Besok dikirim')!;
+  assert.equal(await sendNow(h.ctx, old), 'failed');
+  assert.equal(await sendNow(h.ctx, write(h, 'Maaf, stoknya habis')!), 'sent');
+  assert.deepEqual([getOutboxRow(h.db, old)!.status, getOutboxRow(h.db, old)!.payload], ['superseded', '{}']);
+  assert.equal(retryFailed(h.ctx, old), false);
+});
+
+test('reply: tries that keep failing end after 30 minutes, and the text is gone a day later', async () => {
+  const { h, api } = await shop();
+  api.steps = Array.from({ length: 9 }, () => new CuanApiError('RATE_LIMITED', 429, true, 'RATE_LIMITED'));
+  const id = write(h)!;
+  await sendNow(h.ctx, id);
+  for (let minute = 0; minute < 31; minute++) {
+    h.advance(60_000);
+    await dispatchDue(h.ctx);
+  }
+  const tries = api.keys.length;
+  assert.equal(getOutboxRow(h.db, id)!.status, 'failed');
+  api.steps = [];
+  h.advance(2 * 3600_000);
+  await dispatchDue(h.ctx);
+  assert.equal(api.keys.length, tries, 'never sent late');
+  h.advance(24 * 3600_000);
+  await dispatchDue(h.ctx);
+  assert.deepEqual([getOutboxRow(h.db, id)!.status, getOutboxRow(h.db, id)!.payload], ['superseded', '{}']);
+});
+
+test('reply: switching sending off while one waits for its next try leaves the chat usable', async () => {
+  const { h, api } = await shop();
+  api.steps = [new CuanApiError('RATE_LIMITED', 429, true, 'RATE_LIMITED')];
+  const id = write(h)!;
+  assert.equal(await sendNow(h.ctx, id), 'pending');
+  setSendEnabled(h.ctx, false);
+  assert.notEqual(write(h, 'Yang lain'), null);
+  assert.equal(getOutboxRow(h.db, id)!.status, 'superseded');
+});
+
+test('reply: the same words sent a moment before do not count as this one', async () => {
+  const { h, api } = await shop();
+  assert.equal(await sendNow(h.ctx, write(h, 'Ya kak')!), 'sent');
+  h.advance(40_000);
+  api.steps = [new CuanTransportError('connection reset')];
+  const id = write(h, 'Ya kak')!;
+  assert.equal(await sendNow(h.ctx, id), 'unknown');
+  assert.equal(await checkUnknown(h.ctx, id), 'mismatch');
 });
 
 test('reply: a lost answer is unknown and never sent again; reading the chat settles it', async () => {
@@ -206,7 +260,7 @@ test('database: a queue from before chat replies keeps its rows and then takes o
     openDatabase(file).close();
     const old = new DatabaseSync(file);
     const made = (old.prepare("SELECT sql FROM sqlite_master WHERE name = 'outbox'").get() as { sql: string }).sql;
-    const before = made.replace(", 'message'", '').replace(/ {2}-- Only for a chat reply\.\n {2}conversation_id TEXT,\n/, '');
+    const before = made.replace(", 'message'", '').replace(/ {2}-- Only for a chat reply:.*\n {2}conversation_id TEXT,\n {2}expires_at TEXT,\n {2}message_id TEXT,\n/, '');
     assert.doesNotMatch(before, /message|conversation/);
     old.exec(`DROP TABLE outbox; ${before};
       INSERT INTO outbox (id, idempotency_key, kind, platform, shop_id, payload, summary, status, created_at, updated_at) VALUES (7, 'omni-old', 'ship', 'shopee', 's', '{}', 'lama', 'unknown', 'a', 'b')`);

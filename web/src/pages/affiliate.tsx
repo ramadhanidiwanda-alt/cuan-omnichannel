@@ -21,6 +21,9 @@ import { useReportScope, type ReportScope } from "@/lib/report-scope"
 
 const STATUS = { pending: ["info", "Berjalan"], completed: ["ok", "Selesai"], cancelled: ["bad", "Dibatalkan"] } as const
 const NO_CREATOR = "Kreator tidak disebut"
+const UNKNOWN = "Belum diketahui"
+/** An amount no platform told is written as such, never as Rp0. */
+const amount = (value: number | null | undefined) => (value === null || value === undefined ? UNKNOWN : rupiah(value))
 
 export function AffiliatePage() {
   const period = usePeriod()
@@ -91,52 +94,54 @@ function Notes({ data }: { data: AffiliateReport }) {
 
 /** The largest creators, and the rest as one part, also those the server left out of its list. */
 function creatorParts({ creators, creatorCount, sales }: AffiliateReport) {
-  const parts = foldParts(creators.map((c) => ({ key: c.creator ?? "\0none", name: c.creator ?? NO_CREATOR, value: c.sales })))
+  const parts = foldParts(creators.flatMap((c) => (c.sales === null ? [] : [{ key: c.creator ?? "\0none", name: c.creator ?? NO_CREATOR, value: c.sales }])))
   if (creatorCount <= creators.length) return parts
   const shown = parts.filter((p) => p.slot !== "rest")
-  return [...shown, { key: "\0rest", name: `Lainnya (${number(creatorCount - shown.length)})`, value: sales.value - shown.reduce((sum, p) => sum + p.value, 0), slot: "rest" as const }]
+  return [...shown, { key: "\0rest", name: `Lainnya (${number(creatorCount - shown.length)})`, value: (sales.value ?? 0) - shown.reduce((sum, p) => sum + p.value, 0), slot: "rest" as const }]
 }
 
 function Figures({ data }: { data: AffiliateReport }) {
   const { sales, orders, commission, days, creators, products } = data
   const group = steps(days.map((d) => d.date))
   // A day before the first complete one is not known, and that is not zero.
-  const mask = (values: number[]) => group.sum(values.map((v, i) => (data.dataFrom !== null && days[i]!.date >= data.dataFrom ? v : null)))
+  const mask = (values: Array<number | null>) => group.sum(values.map((v, i) => (data.dataFrom !== null && days[i]!.date >= data.dataFrom ? v : null)))
   const perSales = mask(days.map((d) => d.sales))
   const perCommission = mask(days.map((d) => d.commission))
   const per = group.weekly ? "minggu" : "hari"
-  const cell = (v: number | null | undefined) => (v === null || v === undefined ? "Belum diketahui" : rupiah(v))
-  const none = "Belum ada penjualan lewat afiliasi di periode ini."
-  const open = commission.value - commission.final
-  const ratio = (c: { value: number; before: number | null }, upIsGood: boolean) => ({ ratio: changeRatio(c.value, c.before), upIsGood })
+  const none = sales.value === null ? "Omzet afiliasi di periode ini belum diketahui." : "Belum ada penjualan lewat afiliasi di periode ini."
+  const empty = sales.value !== null && sales.value > 0 ? null : none
+  const open = (commission.value ?? 0) - commission.final
+  const share = sales.value !== null && sales.value > 0 && commission.value !== null ? commission.value / sales.value : null
+  const each = commission.value !== null && orders.value ? commission.value / orders.value : null
+  const ratio = (c: { value: number | null; before: number | null }, upIsGood: boolean) => ({ ratio: changeRatio(c.value, c.before), upIsGood })
   return (
     <>
       <Notes data={data} />
       <TileGrid>
-        <StatTile label="Omzet dari afiliasi" value={rupiah(sales.value)} change={ratio(sales, true)} />
-        <StatTile label="Pesanan" value={number(orders.value)} change={ratio(orders, true)} note={data.cancelled ? `${number(data.cancelled)} lagi dibatalkan` : undefined} />
-        <StatTile label="Komisi" value={rupiah(commission.value)} change={ratio(commission, false)} note={open > 0 ? `${rupiah(open)} masih perkiraan` : undefined} />
-        <StatTile label="Komisi dari omzet" value={sales.value > 0 ? percent(commission.value / sales.value) : "-"} note={orders.value > 0 ? `Rata-rata ${rupiah(commission.value / orders.value)} per pesanan` : "Belum ada omzet"} />
+        <StatTile label="Omzet dari afiliasi" value={amount(sales.value)} change={ratio(sales, true)} />
+        <StatTile label="Pesanan" value={orders.value === null ? UNKNOWN : number(orders.value)} change={ratio(orders, true)} note={data.cancelled ? `${number(data.cancelled)} lagi dibatalkan` : undefined} />
+        <StatTile label="Komisi" value={amount(commission.value)} change={ratio(commission, false)} note={open > 0 ? `${rupiah(open)} masih perkiraan` : undefined} />
+        <StatTile label="Komisi dari omzet" value={share !== null ? percent(share) : sales.value === null || commission.value === null ? UNKNOWN : "-"} note={each !== null ? `Rata-rata ${rupiah(each)} per pesanan` : undefined} />
       </TileGrid>
       <ReportGrid>
         <ChartCard
-          className="lg:col-span-2" title={`Omzet afiliasi per ${per}`} description={group.weekly ? "Dijumlahkan per minggu mulai Senin. Minggu pertama dan terakhir bisa tidak penuh." : undefined} empty={sales.value > 0 ? null : none}
-          table={{ head: [group.weekly ? "Minggu" : "Tanggal", "Omzet", "Komisi"], numeric: [1, 2], rows: group.x.map((date, i) => [`${group.weekly ? "Mulai " : ""}${dayLabelLong(date)}`, cell(perSales[i]), cell(perCommission[i])]) }}
+          className="lg:col-span-2" title={`Omzet afiliasi per ${per}`} description={group.weekly ? "Dijumlahkan per minggu mulai Senin. Minggu pertama dan terakhir bisa tidak penuh." : undefined} empty={empty}
+          table={{ head: [group.weekly ? "Minggu" : "Tanggal", "Omzet", "Komisi"], numeric: [1, 2], rows: group.x.map((date, i) => [`${group.weekly ? "Mulai " : ""}${dayLabelLong(date)}`, amount(perSales[i]), amount(perCommission[i])]) }}
         >
           <ColumnChart label={`Omzet afiliasi per ${per}`} x={group.x} xLabel={dayLabel} series={[{ key: "sales", label: "Omzet", slot: 1, values: perSales }]} format={rupiah} axis={rupiahShort} height={240} />
         </ChartCard>
         <ChartCard
-          title="Porsi omzet per kreator" description={data.creatorCount > creators.length ? `Tabelnya memuat ${number(creators.length)} kreator teratas dari ${number(data.creatorCount)}.` : undefined} empty={sales.value > 0 ? null : none}
-          table={{ head: ["Kreator", "Pesanan", "Barang", "Omzet", "Komisi"], numeric: [1, 2, 3, 4], rows: creators.map((c) => [c.creator ?? NO_CREATOR, number(c.orders), number(c.units), rupiah(c.sales), rupiah(c.commission)]) }}
+          title="Porsi omzet per kreator" description={data.creatorCount > creators.length ? `Tabelnya memuat ${number(creators.length)} kreator teratas dari ${number(data.creatorCount)}.` : undefined} empty={empty}
+          table={{ head: ["Kreator", "Pesanan", "Barang", "Omzet", "Komisi"], numeric: [1, 2, 3, 4], rows: creators.map((c) => [c.creator ?? NO_CREATOR, number(c.orders), number(c.units), amount(c.sales), amount(c.commission)]) }}
         >
-          <Donut label="Omzet per kreator" parts={creatorParts(data)} format={rupiah} center={{ value: rupiahShort(sales.value), note: "omzet afiliasi" }} />
+          <Donut label="Omzet per kreator" parts={creatorParts(data)} format={rupiah} center={{ value: rupiahShort(sales.value ?? 0), note: "omzet afiliasi" }} />
         </ChartCard>
         <ChartCard
-          title="Omzet per produk" empty={sales.value > 0 ? null : none}
-          table={{ head: ["Produk", "Pesanan", "Barang", "Omzet", "Komisi"], numeric: [1, 2, 3, 4], rows: products.map((p) => [p.name ?? `Produk ${p.productId}`, number(p.orders), number(p.units), rupiah(p.sales), rupiah(p.commission)]) }}
+          title="Omzet per produk" empty={empty}
+          table={{ head: ["Produk", "Pesanan", "Barang", "Omzet", "Komisi"], numeric: [1, 2, 3, 4], rows: products.map((p) => [p.name ?? `Produk ${p.productId}`, number(p.orders), number(p.units), amount(p.sales), amount(p.commission)]) }}
         >
-          <BarList label="Omzet afiliasi per produk" format={rupiah} rows={products.slice(0, 6).map((p) => ({
-            key: `${p.platform}:${p.shopId}:${p.productId}`, name: p.name ?? `Produk ${p.productId}`, value: p.sales, note: `${number(p.units)} barang · komisi ${rupiah(p.commission)}`,
+          <BarList label="Omzet afiliasi per produk" format={rupiah} rows={products.filter((p) => p.sales !== null).slice(0, 6).map((p) => ({
+            key: `${p.platform}:${p.shopId}:${p.productId}`, name: p.name ?? `Produk ${p.productId}`, value: p.sales ?? 0, note: `${number(p.units)} barang · komisi ${p.commission === null ? "belum diketahui" : rupiah(p.commission)}`,
           }))} />
         </ChartCard>
       </ReportGrid>
@@ -145,14 +150,14 @@ function Figures({ data }: { data: AffiliateReport }) {
   )
 }
 
-function Orders({ data: { rows, rowCount, shopsWithout } }: { data: AffiliateReport }) {
+function Orders({ data: { orders, rows, rowCount, shopsWithout } }: { data: AffiliateReport }) {
   return (
     <section aria-label="Pesanan afiliasi" className="rounded-xl border bg-card">
       <header className="px-5 pt-5 pb-3">
         <h2 className="text-base font-semibold">Pesanan afiliasi</h2>
         <p className="text-[13px] text-muted-foreground">{rowCount > rows.length ? `${number(rows.length)} terbaru dari ${number(rowCount)}. ` : ""}Komisi “perkiraan” masih bisa berubah sampai platform menyelesaikannya.</p>
       </header>
-      {rows.length === 0 ? <p className="border-t px-5 py-8 text-center text-[13px] text-muted-foreground">Belum ada pesanan lewat afiliasi di periode ini.</p> : (
+      {rows.length === 0 ? <p className="border-t px-5 py-8 text-center text-[13px] text-muted-foreground">{orders.value === null ? "Pesanan afiliasi di periode ini belum diketahui." : "Belum ada pesanan lewat afiliasi di periode ini."}</p> : (
         <Table className="min-w-190 border-t text-[13px]">
           <TableHeader>
             <TableRow>{["Pesanan", "Barang", "Kreator", "Omzet", "Komisi", "Keadaan"].map((h, i) => <TableHead key={h} className={i === 0 ? "pl-5" : i === 3 || i === 4 ? "text-right" : undefined}>{h}</TableHead>)}</TableRow>
