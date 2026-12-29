@@ -28,6 +28,8 @@ export interface WebDeps {
 interface Statics { index: string | null; assets: Map<string, { type: string; body: Buffer }> }
 
 const MAX_JSON_BYTES = 64 * 1024;
+/** A whole file of SKUs or pairs. Only for a signed-in seller. */
+const MAX_IMPORT_BYTES = 8 * 1024 * 1024;
 const MAX_WEBHOOK_BYTES = 256 * 1024;
 const TYPES: Record<string, string> = {
   '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.woff2': 'font/woff2',
@@ -93,7 +95,7 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, deps: WebDep
   }
 
   if (method === 'POST') {
-    const body = await readJson(req);
+    const body = await readJson(req, session?.authenticated && path.startsWith('/api/import/') ? MAX_IMPORT_BYTES : MAX_JSON_BYTES);
     if (!session || !csrfMatches(headerValue(req, 'x-csrf-token'), session.csrf)) {
       return sendJson(res, { status: session ? 403 : 401, body: { error: { message: 'Sesi sudah berakhir. Muat ulang halaman lalu coba lagi.' } } });
     }
@@ -229,8 +231,8 @@ function send(res: ServerResponse, status: number, type: string, body: string | 
   res.end(body);
 }
 
-async function readJson(req: IncomingMessage): Promise<Record<string, unknown> | null> {
-  const raw = await readRaw(req, MAX_JSON_BYTES);
+async function readJson(req: IncomingMessage, limit: number): Promise<Record<string, unknown> | null> {
+  const raw = await readRaw(req, limit);
   if (raw === null) return null;
   if (raw === '') return {};
   try {

@@ -144,6 +144,40 @@ export interface QueueData { rows: Change[]; counts: Record<ChangeStatus, number
 /** GET /api/activity */
 export interface ActivityData { rows: Array<{ id: number; at: string; level: "info" | "ok" | "warn" | "error"; message: string }> }
 
+/** POST /api/import/skus/check: what the import would do. Rows are in file order; problems carry a note. */
+export interface ImportSkuRow {
+  row: number
+  sku: string
+  name: string
+  quantity: number | null
+  buffer: number
+  cost: number | null
+  result: "create" | "cost" | "same" | "error"
+  note: string | null
+}
+export interface ImportSkuPlan {
+  rows: ImportSkuRow[]
+  counts: Record<ImportSkuRow["result"], number>
+  /** New SKUs on more than one row: saving needs `duplicates` in the body. */
+  duplicates: number
+  /** Every stock number looks like "5.000" and is read as thousands. */
+  unclearStock: boolean
+  /** Shops connected after the file was made. */
+  gaps: ShopRef[]
+}
+/** POST /api/import/pairs/check */
+export interface ImportPair extends ShopRef {
+  row: number
+  productId: string
+  variantId: string
+  productName: string
+  variantName: string | null
+  variantSku: string | null
+  skuId: number
+  sku: string
+}
+export interface ImportPairPlan { pairs: ImportPair[]; already: number; problems: Array<{ row: number; label: string; note: string }> }
+
 /** Every write answers a message for the seller; ship, label and price also say what happened (outcome). */
 export interface WriteAnswer { message: string; outcome?: Outcome; id?: number; orderId?: string }
 
@@ -158,6 +192,10 @@ export interface WriteAnswer { message: string; outcome?: Outcome; id?: number; 
  *   /api/mappings { platform, shopId, productId, variantId, skuId }
  *   /api/mappings/remove { platform, shopId, productId, variantId }
  *   /api/queue/{id}/check | retry | resend {}
+ *   /api/import/skus/check | skus { countedAt: ISO time, duplicates?: "sum" | "first", rows: [{ row, sku, name?, quantity?, buffer?, cost? }] }
+ *   /api/import/pairs/check { rows: [{ row, sku, shopSku?, productId?, variantId?, platform?, shopId? }] }
+ *     (cells as they are in the file; the server reads the numbers)
+ *   /api/import/pairs { pairs: [{ platform, shopId, productId, variantId, skuId }] }
  *   /api/demo/order { platform, shopId, action: "new" | "cancel" }   (demo only)
  * Label file: GET {shop}/orders/{id}/label (use downloadLabel).
  */

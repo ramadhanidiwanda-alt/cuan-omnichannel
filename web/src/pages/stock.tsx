@@ -1,6 +1,6 @@
 import { useState } from "react"
-import { BoxesIcon, Link2Icon, PlusIcon } from "lucide-react"
-import { useSearchParams } from "react-router"
+import { BoxesIcon, FileUpIcon, Link2Icon, PlusIcon } from "lucide-react"
+import { Link, useSearchParams } from "react-router"
 
 import { SearchBox } from "@/components/shared/controls"
 import { EmptyState, LoadError, LoadingRows } from "@/components/shared/page"
@@ -55,7 +55,10 @@ export function StockPage() {
   return (
     <Workspace
       title="Stok" description="Dijual = Stok - Cadangan. Angka Dijual itulah yang dikirim ke toko."
-      actions={<Button onClick={() => setMode("add")}><PlusIcon /> Tambah SKU</Button>}
+      actions={<>
+        <Button variant="outline" asChild><Link to="/pindah"><FileUpIcon /> Impor file</Link></Button>
+        <Button onClick={() => setMode("add")}><PlusIcon /> Tambah SKU</Button>
+      </>}
       top={<>
         {data?.suggestions.length ? (
           <Strip tone="info" icon={Link2Icon} action={<Button size="sm" variant="outline" onClick={() => setMode("review")}>Tinjau</Button>}>
@@ -79,7 +82,7 @@ export function StockPage() {
         <StockTable skus={rows} limit={data.limit} sendOn={sendOn} shopLabel={shopLabel} active={mode === "sku" ? row?.id ?? null : null}
           onOpen={(id) => { setMode("sku"); go({ sku: String(id) }) }} />
       ) : data.skus.length === 0 ? (
-        <EmptyState icon={BoxesIcon} title="Belum ada SKU">Tambah SKU di sini, atau buat sekaligus dari halaman Produk.</EmptyState>
+        <EmptyState icon={BoxesIcon} title="Belum ada SKU" action={<Button variant="outline" asChild><Link to="/pindah"><FileUpIcon /> Pindah dari aplikasi lain</Link></Button>}>Tambah SKU di sini, buat sekaligus dari halaman Produk, atau impor file dari aplikasi lama.</EmptyState>
       ) : (
         <EmptyState icon={BoxesIcon} title={needle ? "Tidak ada SKU yang cocok" : filter === "menipis" ? "Tidak ada stok yang menipis" : "Semua SKU sudah dipasangkan"}>
           {filter === "menipis" && !needle ? `Menipis berarti Dijual ${number(data.limit)} atau kurang.` : undefined}

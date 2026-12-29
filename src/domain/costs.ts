@@ -8,7 +8,7 @@ import { getSku, listSkus, type Result } from './stock.ts';
 
 /** What the seller writes down: cost prices, expenses and an estimate of platform fees. Nothing here reaches a shop. */
 
-const MAX_AMOUNT = 1e12;
+export const MAX_AMOUNT = 1e12;
 const MAX_NOTE = 200;
 const EXPENSES_SHOWN = 200;
 export const EXPENSE_CATEGORIES: ExpenseCategory[] = ['ads', 'packaging', 'salary', 'rent', 'shipping', 'other'];
@@ -79,11 +79,16 @@ export function setSkuCost(ctx: Ctx, input: { skuId: number; amount: number; fro
   if (!Number.isFinite(input.amount) || input.amount < 0 || input.amount > MAX_AMOUNT) return { ok: false, error: 'Harga modal harus angka 0 atau lebih.' };
   const bad = dateProblem(ctx, input.from);
   if (bad) return { ok: false, error: bad };
+  writeSkuCost(ctx, input);
+  logActivity(ctx, 'info', `Harga modal ${sku.sku} disimpan, berlaku mulai ${input.from}.`);
+  return { ok: true };
+}
+
+/** Stores a checked cost price. */
+export function writeSkuCost(ctx: Ctx, input: { skuId: number; amount: number; from: string }): void {
   run(ctx.db, `INSERT INTO sku_costs (sku_id, amount, valid_from, created_at) VALUES (?, ?, ?, ?)
     ON CONFLICT (sku_id, valid_from) DO UPDATE SET amount = excluded.amount, created_at = excluded.created_at`,
   input.skuId, input.amount, input.from, nowIso(ctx));
-  logActivity(ctx, 'info', `Harga modal ${sku.sku} disimpan, berlaku mulai ${input.from}.`);
-  return { ok: true };
 }
 
 /** False when there is no such row. */

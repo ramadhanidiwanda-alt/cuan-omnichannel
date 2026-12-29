@@ -18,6 +18,7 @@ import {
   syncProducts, webhookSecret,
 } from '../domain/sync.ts';
 import { addExpense, costsData, removeExpense, removeSkuCost, setFeeRate, setSkuCost } from '../domain/costs.ts';
+import { applyPairs, applySkus, checkPairs, checkSkus } from '../domain/import.ts';
 import { financeReport, operationsReport, overviewReport, salesReport, stockReport } from '../domain/reports/build.ts';
 import { parseScope } from '../domain/reports/scope.ts';
 import { describeError, describeOutcome } from './messages.ts';
@@ -212,15 +213,17 @@ function orderDetail(ctx: Ctx, platform: Platform, shopId: string, orderId: stri
   const row = one<OrderRow>(ctx.db, 'SELECT * FROM orders WHERE platform = ? AND shop_id = ? AND order_id = ?', platform, shopId, orderId);
   if (!row) return missing();
   const mappings = listMappings(ctx.db).filter((m) => m.platform === platform && m.shop_id === shopId);
-  const movements = all<{ item_key: string; kind: string }>(ctx.db,
-    'SELECT item_key, kind FROM stock_movements WHERE platform = ? AND shop_id = ? AND order_id = ?', platform, shopId, orderId);
+  const movements = all<{ item_key: string; kind: string; quantity: number }>(ctx.db,
+    'SELECT item_key, kind, quantity FROM stock_movements WHERE platform = ? AND shop_id = ? AND order_id = ?', platform, shopId, orderId);
   const lines = all<{ product_id: string | null; variant_id: string | null; sku: string | null; name: string; quantity: number }>(ctx.db,
     'SELECT product_id, variant_id, sku, name, quantity FROM order_lines WHERE platform = ? AND shop_id = ? AND order_id = ? ORDER BY line_no',
     platform, shopId, orderId).map((line) => {
     const mapping = mappings.find((m) => m.product_id === line.product_id && m.variant_id === line.variant_id);
-    const kinds = new Set(movements.filter((m) => m.kind === 'baseline'
-      || (line.product_id !== null && line.variant_id !== null && m.item_key === itemKey(line.product_id, line.variant_id))).map((m) => m.kind));
-    const effect = kinds.has('baseline') ? 'Sudah ada sebelum tersambung. Stok tidak diubah.'
+    const own = movements.filter((m) => line.product_id !== null && line.variant_id !== null && m.item_key === itemKey(line.product_id, line.variant_id));
+    const kinds = new Set(own.map((m) => m.kind));
+    const imported = own.some((m) => m.kind === 'baseline' && m.quantity > 0);
+    const effect = movements.some((m) => m.kind === 'baseline' && m.item_key === '') ? 'Sudah ada sebelum tersambung. Stok tidak diubah.'
+      : imported && row.status !== 'cancelled' ? (own.length > 1 ? 'Sudah terhitung di stok yang diimpor. Perubahan sesudahnya juga dihitung.' : 'Sudah terhitung di stok yang diimpor.')
       : kinds.has('restore') && !kinds.has('sale') ? 'Stok dikembalikan.'
       : kinds.has('sale') && row.status !== 'cancelled' ? 'Mengurangi stok.'
       : kinds.has('sale') ? 'Stok sudah dikembalikan.'
@@ -379,6 +382,7 @@ export async function writeApi(ctx: Ctx, demo: DemoApi | null, path: string, bod
   const row = /^\/api\/queue\/(\d{1,12})\/(check|retry|resend)$/.exec(path);
   if (row) return queueAction(ctx, Number(row[1]), row[2] ?? '');
 
+  if (path.startsWith('/api/import/')) return writeImport(ctx, path, body);
   if (path.startsWith('/api/costs/')) return writeCosts(ctx, path, body, text, number);
 
   if (path === '/api/demo/order') return demoOrder(ctx, demo, text('platform'), text('shopId'), text('action'));
@@ -405,6 +409,31 @@ export async function writeApi(ctx: Ctx, demo: DemoApi | null, path: string, bod
     return order[2] === 'ship' ? ship(ctx, platform, shopId, orderId, body) : label(ctx, platform, shopId, orderId);
   }
   return missing();
+}
+
+/** Data from another application. The check answers what would happen; only the second call saves it. */
+function writeImport(ctx: Ctx, path: string, body: Record<string, unknown>): ApiAnswer {
+  switch (path) {
+    case '/api/import/skus/check': {
+      const result = checkSkus(ctx, body);
+      return result.ok ? ok(result.plan) : refuse(result.error);
+    }
+    case '/api/import/skus': {
+      const result = applySkus(ctx, body);
+      return result.ok ? ok({ message: `Impor selesai: ${result.created} SKU dibuat, ${result.costs} harga modal disimpan.` }) : refuse(result.error);
+    }
+    case '/api/import/pairs/check': {
+      const result = checkPairs(ctx, body);
+      return result.ok ? ok(result.plan) : refuse(result.error);
+    }
+    case '/api/import/pairs': {
+      const result = applyPairs(ctx, body);
+      if (!result.ok) return refuse(result.error);
+      kick(ctx);
+      return ok({ message: `${result.done} produk dipasangkan.${result.refused ? ` ${result.refused} dilewati karena datanya sudah berubah.` : ''}` });
+    }
+    default: return missing();
+  }
 }
 
 /** Costs stay in this database; none of these writes goes to a shop. */
