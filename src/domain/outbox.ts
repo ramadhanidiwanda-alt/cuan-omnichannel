@@ -286,7 +286,8 @@ export function dispatchDue(ctx: Ctx): Promise<void> {
 /**
  * Claims one pending row and sends it with its stored key. Outcomes:
  * - applied: sent
- * - EXECUTION_OUTCOME_UNKNOWN, a transport failure, a 5xx without an API error code, or a crash mid-send: unknown, never re-sent
+ * - EXECUTION_OUTCOME_UNKNOWN, a transport failure, a 5xx without an API error code, or a crash mid-send: unknown, never re-sent;
+ *   for a chat reply also a 503 without a code, and an earlier try that is still running
  * - retrySafe, 429 or 503 and attempts left: pending again after a backoff
  * - anything else: failed, retry only by the seller
  */
@@ -318,11 +319,13 @@ export async function sendRow(ctx: Ctx, id: number): Promise<OutboxStatus | null
           ? 'Hasil belum pasti. Lihat di dasbor toko apakah labelnya sudah ada sebelum membuat lagi.'
           : 'Hasil belum pasti. Periksa dulu, jangan dikirim ulang otomatis.');
       }
-      if (error.code === 'REQUEST_IN_PROGRESS' && row.attempts >= MAX_ATTEMPTS) {
+      // An earlier try with this key is still running. A buyer must not get an answer twice, so a waiting reply is always one
+      // that did not reach the shop; every other one is looked for in the chat first.
+      if (error.code === 'REQUEST_IN_PROGRESS' && (row.kind === 'message' || row.attempts >= MAX_ATTEMPTS)) {
         return park(ctx, row, 'unknown', error.code, 'Permintaan ini masih berjalan. Periksa dulu, jangan dikirim ulang otomatis.');
       }
       // A gateway answered instead of the API: the change may have been applied.
-      if (/^HTTP_5\d\d$/.test(error.code) && error.status !== 503) {
+      if (/^HTTP_5\d\d$/.test(error.code) && (row.kind === 'message' || error.status !== 503)) {
         return park(ctx, row, 'unknown', error.code, 'Tidak ada jawaban yang pasti dari Cuan Insight. Periksa dulu, jangan dikirim ulang otomatis.');
       }
       const retryable = error.retrySafe || error.status === 429 || error.status === 503;
@@ -467,7 +470,9 @@ export async function checkUnknown(ctx: Ctx, id: number): Promise<CheckResult | 
     note = `Pembacaan ulang gagal (${code}). Coba periksa lagi nanti.`;
   }
 
-  transaction(ctx.db, () => {
+  // The seller may have sent it again while the shop was read: then there is nothing left to settle.
+  return transaction(ctx.db, () => {
+    if (getOutboxRow(ctx.db, id)?.status !== 'unknown') return null;
     if (result === 'match') {
       run(ctx.db, `UPDATE outbox SET status = 'sent', message_id = ?, error_code = NULL, error_note = ?, check_result = 'match', updated_at = ?, payload = CASE kind WHEN 'message' THEN '{}' ELSE payload END WHERE id = ?`,
         messageId, note, nowIso(ctx), id);
@@ -477,8 +482,8 @@ export async function checkUnknown(ctx: Ctx, id: number): Promise<CheckResult | 
         note, result, nowIso(ctx), id);
       logActivity(ctx, 'warn', `Hasil cek ${row.summary}: ${note}`);
     }
+    return result;
   });
-  return result;
 }
 
 /** After a mismatch, the seller may send the same stock or price again as a new change with a new key. */
@@ -530,11 +535,11 @@ export function resendAfterCheck(ctx: Ctx, id: number): { ok: true; newId: numbe
 async function findMessage(ctx: Ctx, row: OutboxRow): Promise<string | null> {
   const { text } = JSON.parse(row.payload) as { text: string };
   const since = (row.expires_at ? Date.parse(row.expires_at) - MESSAGE_WAIT_MS : Date.parse(row.created_at)) - CLOCK_SLACK_MS;
-  const taken = new Set(all<{ message_id: string }>(ctx.db, `SELECT message_id FROM outbox WHERE platform = ? AND shop_id = ? AND conversation_id = ?
-    AND message_id IS NOT NULL`, row.platform, row.shop_id, row.conversation_id).map((r) => r.message_id));
   let cursor: string | null = null;
   for (let page = 0; page < 20; page++) {
     const answer = await ctx.api.listMessages(row.platform, row.shop_id, row.conversation_id ?? '', cursor);
+    const taken = new Set(all<{ message_id: string }>(ctx.db, `SELECT message_id FROM outbox WHERE platform = ? AND shop_id = ? AND conversation_id = ?
+      AND message_id IS NOT NULL`, row.platform, row.shop_id, row.conversation_id).map((r) => r.message_id));
     for (const m of answer.messages) {
       const at = Date.parse(m.sentAt ?? '');
       if (at < since) return null;

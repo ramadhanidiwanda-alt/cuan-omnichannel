@@ -81,6 +81,20 @@ test('affiliate: when the daily reading of open orders fails, the next run does 
   assert.deepEqual(stored(h), ['OLD completed final']);
 });
 
+test('affiliate: an old range that keeps failing does not hold back the newest orders', async () => {
+  const { h, api } = await shop([row('OLD', 60)]);
+  await syncAffiliate(h.ctx, ...SHOPEE);
+  h.advance(DAY + 1000);
+  api.rows.push(row('NEW', -1));
+  const read = api.listAffiliateOrders.bind(api);
+  api.listAffiliateOrders = async (query) => {
+    if (Date.parse(query.from) < START - 30 * DAY) throw new CuanTransportError('timeout');
+    return read(query);
+  };
+  assert.equal(await syncAffiliate(h.ctx, ...SHOPEE), 'failed');
+  assert.deepEqual(stored(h), ['NEW pending estimated', 'OLD pending estimated']);
+});
+
 test('affiliate: a page that fails keeps the old rows and the run is read again in full', async () => {
   const { h, api } = await shop([row('A', 1), row('B', 1.1), row('C', 1.2)]);
   await syncAffiliate(h.ctx, ...SHOPEE);

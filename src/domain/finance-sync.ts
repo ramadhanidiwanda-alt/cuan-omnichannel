@@ -151,20 +151,27 @@ function oldestOpenPayout(db: Db, platform: Platform, shopId: string): number {
   return at === null ? Infinity : at * 1000;
 }
 
+type ReadPage = (from: string, to: string, cursor: string | null) => Promise<string | null>;
+
 /**
- * Reads 90 days the first time, later from the last success with an overlap. Once a day it starts at the oldest row that is still
- * open when that is earlier (90 days at most); not in every run, because a row that never closes would make each one read 90 days.
- * The marks move only after every page was stored.
+ * Reads 90 days the first time, later from the last success with an overlap. After that, once a day, it reads on from the oldest row that
+ * is still open (90 days at most); not in every run, because a row that never closes would make each one read 90 days. The two parts have
+ * their own mark, moved only after every page was stored, so an old range that keeps failing never holds back the newest days.
  */
-export async function readRanges(ctx: Ctx, markKey: string, readPage: (from: string, to: string, cursor: string | null) => Promise<string | null>,
-  open?: { key: string; oldest: () => number }): Promise<void> {
+export async function readRanges(ctx: Ctx, markKey: string, readPage: ReadPage, open?: { key: string; oldest: () => number }): Promise<void> {
   const now = ctx.clock().getTime();
-  const daily = open !== undefined && now - (readMark(ctx.db, open.key) ?? 0) >= DAY_MS;
-  const since = daily ? open.oldest() : Infinity;
   const mark = readMark(ctx.db, markKey);
-  const start = mark === null ? now - FIRST_MS : Math.min(mark - OVERLAP_MS, Math.max(since, now - FIRST_MS));
-  for (let from = start; from < now; from += WINDOW_MS) {
-    const to = new Date(Math.min(from + WINDOW_MS, now)).toISOString();
+  const start = mark === null ? now - FIRST_MS : mark - OVERLAP_MS;
+  await readSpan(start, now, readPage);
+  setSetting(ctx.db, markKey, new Date(now).toISOString());
+  if (!open || now - (readMark(ctx.db, open.key) ?? 0) < DAY_MS) return;
+  await readSpan(Math.max(open.oldest(), now - FIRST_MS), start, readPage);
+  setSetting(ctx.db, open.key, new Date(now).toISOString());
+}
+
+async function readSpan(start: number, end: number, readPage: ReadPage): Promise<void> {
+  for (let from = start; from < end; from += WINDOW_MS) {
+    const to = new Date(Math.min(from + WINDOW_MS, end)).toISOString();
     let cursor: string | null = null;
     for (let page = 0; ; page++) {
       if (page >= MAX_PAGES) throw new CuanApiError('TOO_MANY_PAGES', 0, false, 'TOO_MANY_PAGES');
@@ -172,8 +179,6 @@ export async function readRanges(ctx: Ctx, markKey: string, readPage: (from: str
       if (cursor === null) break;
     }
   }
-  setSetting(ctx.db, markKey, new Date(now).toISOString());
-  if (daily) setSetting(ctx.db, open.key, new Date(now).toISOString());
 }
 
 function readMark(db: Db, key: string): number | null {

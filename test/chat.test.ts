@@ -172,6 +172,38 @@ test('reply: tries that keep failing end after 30 minutes, and the text is gone 
   assert.deepEqual([getOutboxRow(h.db, id)!.status, getOutboxRow(h.db, id)!.payload], ['superseded', '{}']);
 });
 
+test('reply: one that may still be running at the API is unknown at once, never replaced or tried with a new key', async () => {
+  for (const error of [new CuanApiError('REQUEST_IN_PROGRESS', 409, true, 'REQUEST_IN_PROGRESS'), new CuanApiError('HTTP_503', 503, true, 'HTTP_503')]) {
+    const { h, api } = await shop();
+    api.steps = [error];
+    const id = write(h)!;
+    assert.equal(await sendNow(h.ctx, id), 'unknown', error.code);
+    setSendEnabled(h.ctx, false);
+    assert.equal(write(h, 'Yang lain'), null);
+    h.advance(3600_000);
+    await dispatchDue(h.ctx);
+    assert.equal(getOutboxRow(h.db, id)!.status, 'unknown');
+    assert.equal(retryFailed(h.ctx, id), false);
+  }
+});
+
+test('reply: a check that ends after the seller sent it again changes nothing', async () => {
+  const { h, api } = await shop();
+  api.steps = [new CuanTransportError('connection reset')];
+  const id = write(h)!;
+  await sendNow(h.ctx, id);
+  assert.equal(await checkUnknown(h.ctx, id), 'mismatch');
+  const read = api.listMessages.bind(api);
+  api.listMessages = async (...args) => {
+    api.listMessages = read;
+    assert.equal(resendAfterCheck(h.ctx, id).ok, true);
+    await dispatchDue(h.ctx);
+    return read(...args);
+  };
+  assert.equal(await checkUnknown(h.ctx, id), null);
+  assert.deepEqual(all<{ status: string }>(h.db, "SELECT status FROM outbox WHERE kind = 'message' ORDER BY id").map((r) => r.status), ['superseded', 'sent']);
+});
+
 test('reply: switching sending off while one waits for its next try leaves the chat usable', async () => {
   const { h, api } = await shop();
   api.steps = [new CuanApiError('RATE_LIMITED', 429, true, 'RATE_LIMITED')];
