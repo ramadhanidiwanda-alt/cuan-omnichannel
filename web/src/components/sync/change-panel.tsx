@@ -5,7 +5,7 @@ import { PanelBody, PanelFooter, PanelSection, PanelTitle } from "@/components/s
 import { ChangeActions } from "@/components/sync/change-actions"
 import { KIND } from "@/components/sync/change-table"
 import type { Change } from "@/lib/api"
-import { orderPath, time } from "@/lib/format"
+import { chatPath, orderPath, time } from "@/lib/format"
 
 function meaning({ status, kind, check }: Change, sendOn: boolean): string {
   if (status === "unknown" && check === "mismatch") return "Sudah diperiksa, dan keadaan di toko belum sesuai perubahan ini. Baca keterangannya sebelum memutuskan."
@@ -15,7 +15,7 @@ function meaning({ status, kind, check }: Change, sendOn: boolean): string {
     case "sent": return "Toko sudah menerima perubahan ini."
     case "failed": return "Perubahan ini gagal dikirim. Baca keterangannya, lalu coba lagi."
     case "unknown": return `Toko mungkin sudah menerapkan perubahan ini.${kind === "label" ? "" : " Periksa dulu sebelum mengirim lagi."}`
-    case "superseded": return "Sudah diganti perubahan yang lebih baru, jadi yang ini tidak dikirim."
+    case "superseded": return kind === "message" ? "Balasan ini tidak dikirim. Alasannya ada di keterangan." : "Sudah diganti perubahan yang lebih baru, jadi yang ini tidak dikirim."
   }
 }
 
@@ -42,6 +42,7 @@ export function ChangePanel({ change, shopLabel, sendOn }: { change: Change; sho
           </PanelSection>
         ) : null}
         {change.orderId ? <Link className="font-medium text-primary hover:underline" to={orderPath(change, change.orderId)}>Buka pesanan {change.orderId}</Link> : null}
+        {change.conversationId ? <Link className="font-medium text-primary hover:underline" to={chatPath(change, change.conversationId)}>Buka percakapannya</Link> : null}
       </PanelBody>
       {change.status === "failed" || change.status === "unknown" ? <PanelFooter><ChangeActions key={change.id} change={change} sendOn={sendOn} /></PanelFooter> : null}
     </>

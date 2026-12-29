@@ -4,36 +4,15 @@ import { BarList, ChartCard, ColumnChart, Donut, Heatmap } from "@/components/ch
 import { isKnownDay, QualityNote, ReportGrid, ReportState, SalesNote } from "@/components/reports/parts"
 import { productShares } from "@/components/reports/products"
 import { shopSeries, useKnownShops } from "@/components/reports/shops"
+import { steps } from "@/components/reports/steps"
 import { Segments } from "@/components/shared/controls"
-import { addDays, dayLabel, dayLabelLong, number, percent, rupiah, rupiahShort, shopKey } from "@/lib/format"
+import { dayLabel, dayLabelLong, number, percent, rupiah, rupiahShort, shopKey } from "@/lib/format"
 import type { ProductSale, SalesReport } from "@/lib/reports"
 import { useReport } from "@/lib/use-report"
 
 const WEEKDAYS = ["Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu", "Minggu"]
 const HOURS = Array.from({ length: 24 }, (_, h) => `${String(h).padStart(2, "0")}.00`)
 const UNKNOWN = "Belum diketahui"
-/** Above this many days a column per day is too thin to read. */
-const DAILY_LIMIT = 62
-
-const monday = (date: string) => addDays(date, -((new Date(`${date}T00:00:00Z`).getUTCDay() + 6) % 7))
-
-/** Groups days into columns: each day on its own, or one column per week from Monday. */
-function steps(dates: string[]) {
-  const weekly = dates.length > DAILY_LIMIT
-  const groups: Array<{ from: string; days: number[] }> = []
-  dates.forEach((date, i) => {
-    const last = groups.at(-1)
-    if (weekly && last && monday(last.from) === monday(date)) last.days.push(i)
-    else groups.push({ from: date, days: [i] })
-  })
-  return {
-    weekly,
-    x: groups.map((g) => g.from),
-    /** A step without a single known day stays unknown. */
-    sum: (values: Array<number | null>) => groups.map((g) => (g.days.every((i) => values[i] === null) ? null : g.days.reduce((sum, i) => sum + (values[i] ?? 0), 0))),
-  }
-}
-
 function busiest(hours: number[][]): string | null {
   let best = { day: 0, hour: 0, count: 0 }
   hours.forEach((row, day) => row.forEach((count, hour) => { if (count > best.count) best = { day, hour, count } }))

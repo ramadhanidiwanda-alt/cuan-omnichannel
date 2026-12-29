@@ -7,7 +7,7 @@ import { shopCaps, withScope, type SyncOutcome } from './sync.ts';
 
 const DAY_MS = 24 * 3600 * 1000;
 const WINDOW_MS = 14 * DAY_MS;   // API allows at most 15 days per range
-const FIRST_MS = 90 * DAY_MS;
+export const FIRST_MS = 90 * DAY_MS;
 const OVERLAP_MS = 7 * DAY_MS;   // a payout or return can still change some days later
 const MAX_ORDERS = 100;          // per run, so the reads leave room in the organisation's quota per minute
 const MAX_PAGES = 500;
@@ -41,7 +41,7 @@ export async function syncFinance(ctx: Ctx, platform: Platform, shopId: string):
         }
       });
       return page.nextCursor;
-    }, openPayoutsDue(ctx, platform, shopId));
+    }, { key: `payouts_open_read:${platform}:${shopId}`, oldest: () => oldestOpenPayout(ctx.db, platform, shopId) });
     if (failure !== null) throw failure;
   });
 }
@@ -140,7 +140,7 @@ function addDecimals(a: string, b: string): string {
 
 // ---- lists over a time range ------------------------------------------------
 
-function range(platform: Platform, shopId: string, from: string, to: string, cursor: string | null): RangeQuery {
+export function range(platform: Platform, shopId: string, from: string, to: string, cursor: string | null): RangeQuery {
   return { platform, shopId, from, to, cursor, limit: 50 };
 }
 
@@ -151,22 +151,27 @@ function oldestOpenPayout(db: Db, platform: Platform, shopId: string): number {
   return at === null ? Infinity : at * 1000;
 }
 
-/** The open payouts are looked for once a day, because one that never closes would make every run read 90 days. */
-function openPayoutsDue(ctx: Ctx, platform: Platform, shopId: string): number {
-  const key = `payouts_open_read:${platform}:${shopId}`;
-  const now = ctx.clock().getTime();
-  if (now - (readMark(ctx.db, key) ?? 0) < DAY_MS) return Infinity;
-  setSetting(ctx.db, key, new Date(now).toISOString());
-  return oldestOpenPayout(ctx.db, platform, shopId);
-}
+type ReadPage = (from: string, to: string, cursor: string | null) => Promise<string | null>;
 
-/** Reads 90 days the first time, later from the last success with an overlap, or from `since` when that is earlier (90 days at most). The mark moves only after every page was stored. */
-async function readRanges(ctx: Ctx, markKey: string, readPage: (from: string, to: string, cursor: string | null) => Promise<string | null>, since = Infinity): Promise<void> {
+/**
+ * Reads 90 days the first time, later from the last success with an overlap. After that, once a day, it reads on from the oldest row that
+ * is still open (90 days at most); not in every run, because a row that never closes would make each one read 90 days. The two parts have
+ * their own mark, moved only after every page was stored, so an old range that keeps failing never holds back the newest days.
+ */
+export async function readRanges(ctx: Ctx, markKey: string, readPage: ReadPage, open?: { key: string; oldest: () => number }): Promise<void> {
   const now = ctx.clock().getTime();
   const mark = readMark(ctx.db, markKey);
-  const start = mark === null ? now - FIRST_MS : Math.min(mark - OVERLAP_MS, Math.max(since, now - FIRST_MS));
-  for (let from = start; from < now; from += WINDOW_MS) {
-    const to = new Date(Math.min(from + WINDOW_MS, now)).toISOString();
+  const start = mark === null ? now - FIRST_MS : mark - OVERLAP_MS;
+  await readSpan(start, now, readPage);
+  setSetting(ctx.db, markKey, new Date(now).toISOString());
+  if (!open || now - (readMark(ctx.db, open.key) ?? 0) < DAY_MS) return;
+  await readSpan(Math.max(open.oldest(), now - FIRST_MS), start, readPage);
+  setSetting(ctx.db, open.key, new Date(now).toISOString());
+}
+
+async function readSpan(start: number, end: number, readPage: ReadPage): Promise<void> {
+  for (let from = start; from < end; from += WINDOW_MS) {
+    const to = new Date(Math.min(from + WINDOW_MS, end)).toISOString();
     let cursor: string | null = null;
     for (let page = 0; ; page++) {
       if (page >= MAX_PAGES) throw new CuanApiError('TOO_MANY_PAGES', 0, false, 'TOO_MANY_PAGES');
@@ -174,7 +179,6 @@ async function readRanges(ctx: Ctx, markKey: string, readPage: (from: string, to
       if (cursor === null) break;
     }
   }
-  setSetting(ctx.db, markKey, new Date(now).toISOString());
 }
 
 function readMark(db: Db, key: string): number | null {

@@ -2,6 +2,34 @@ import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
+const OUTBOX = `CREATE TABLE IF NOT EXISTS outbox (
+  id INTEGER PRIMARY KEY,
+  idempotency_key TEXT NOT NULL UNIQUE,
+  kind TEXT NOT NULL CHECK (kind IN ('stock', 'price', 'ship', 'label', 'message')),
+  platform TEXT NOT NULL,
+  shop_id TEXT NOT NULL,
+  product_id TEXT,
+  variant_id TEXT,
+  order_id TEXT,
+  sku_id INTEGER REFERENCES skus(id),
+  -- Only for a chat reply: where it goes, until when it may be sent, and which message it became in the shop.
+  conversation_id TEXT,
+  expires_at TEXT,
+  message_id TEXT,
+  payload TEXT NOT NULL,
+  summary TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('pending', 'sending', 'sent', 'failed', 'unknown', 'superseded')),
+  attempts INTEGER NOT NULL DEFAULT 0,
+  next_attempt_at TEXT,
+  change_id TEXT,
+  error_code TEXT,
+  error_note TEXT,
+  check_result TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+`;
+
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS settings (
   key TEXT PRIMARY KEY,
@@ -100,29 +128,7 @@ CREATE TABLE IF NOT EXISTS stock_edits (
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS stock_edits_sku ON stock_edits (sku_id, id);
-CREATE TABLE IF NOT EXISTS outbox (
-  id INTEGER PRIMARY KEY,
-  idempotency_key TEXT NOT NULL UNIQUE,
-  kind TEXT NOT NULL CHECK (kind IN ('stock', 'price', 'ship', 'label')),
-  platform TEXT NOT NULL,
-  shop_id TEXT NOT NULL,
-  product_id TEXT,
-  variant_id TEXT,
-  order_id TEXT,
-  sku_id INTEGER REFERENCES skus(id),
-  payload TEXT NOT NULL,
-  summary TEXT NOT NULL,
-  status TEXT NOT NULL CHECK (status IN ('pending', 'sending', 'sent', 'failed', 'unknown', 'superseded')),
-  attempts INTEGER NOT NULL DEFAULT 0,
-  next_attempt_at TEXT,
-  change_id TEXT,
-  error_code TEXT,
-  error_note TEXT,
-  check_result TEXT,
-  created_at TEXT NOT NULL,
-  updated_at TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS outbox_due ON outbox (status, next_attempt_at);
+${OUTBOX}CREATE INDEX IF NOT EXISTS outbox_due ON outbox (status, next_attempt_at);
 CREATE INDEX IF NOT EXISTS outbox_target ON outbox (kind, platform, shop_id, product_id, variant_id, status);
 CREATE TABLE IF NOT EXISTS webhook_events (
   id TEXT PRIMARY KEY,
@@ -212,6 +218,25 @@ CREATE TABLE IF NOT EXISTS returns (
   updated_at TEXT,
   PRIMARY KEY (platform, shop_id, return_id)
 );
+-- One row per product of an order that came through an affiliate. Read again per range, so the rows of a range are replaced as a whole.
+CREATE TABLE IF NOT EXISTS affiliate_orders (
+  id INTEGER PRIMARY KEY,
+  platform TEXT NOT NULL,
+  shop_id TEXT NOT NULL,
+  order_id TEXT NOT NULL,
+  product_id TEXT NOT NULL,
+  variant_id TEXT,
+  name TEXT,
+  quantity INTEGER NOT NULL,
+  creator TEXT,
+  status TEXT NOT NULL CHECK (status IN ('pending', 'completed', 'cancelled')),
+  sales_amount TEXT,
+  commission_amount TEXT,
+  currency TEXT,
+  commission_state TEXT NOT NULL CHECK (commission_state IN ('estimated', 'final')),
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS affiliate_orders_created ON affiliate_orders (platform, shop_id, created_at);
 CREATE INDEX IF NOT EXISTS orders_created ON orders (created_at);
 CREATE TABLE IF NOT EXISTS activity (
   id INTEGER PRIMARY KEY,
@@ -250,12 +275,27 @@ function addMissingColumns(db: Db): void {
   }
 }
 
+/** SQLite cannot change a CHECK, so a queue from before chat replies is copied into a table that allows them. */
+function allowMessagesInOutbox(db: Db): void {
+  const made = (db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'outbox'").get() as { sql: string }).sql;
+  if (made.includes("'message'")) return;
+  const columns = (db.prepare('PRAGMA table_info(outbox)').all() as Array<{ name: string }>).map((c) => c.name).join(', ');
+  transaction(db, () => {
+    db.exec('ALTER TABLE outbox RENAME TO outbox_before_chat');
+    db.exec(OUTBOX);
+    db.exec(`INSERT INTO outbox (${columns}) SELECT ${columns} FROM outbox_before_chat; DROP TABLE outbox_before_chat;`);
+  });
+}
+
 /** Opens (and creates) the SQLite database. Pass ':memory:' in tests. */
 export function openDatabase(file: string): Db {
   if (file !== ':memory:') mkdirSync(dirname(file), { recursive: true });
   const db = new DatabaseSync(file);
   db.exec('PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
   if (file !== ':memory:') db.exec('PRAGMA journal_mode = WAL;');
+  db.exec(SCHEMA);
+  allowMessagesInOutbox(db);
+  // The indexes of a rebuilt table went away with the old one.
   db.exec(SCHEMA);
   addMissingColumns(db);
   return db;

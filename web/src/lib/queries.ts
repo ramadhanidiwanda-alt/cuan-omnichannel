@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 
 import { get, getSession, type HomeData, type Outcome, type ShopsData, type SyncState, type WriteAnswer } from "@/lib/api"
@@ -19,6 +19,18 @@ export function useApi<T>(path: string | null, busy?: (data: T) => boolean, idle
     // Paging, tabs and search keep the old rows on screen. A different shop never shows the previous shop's rows.
     placeholderData: (previous, query) =>
       query && String(query.queryKey[1]).split("?")[0] === path?.split("?")[0] ? previous : undefined,
+  })
+}
+
+/** Reads a list that goes on with a cursor. Every page in view is read again after `idle`, and after a write. */
+export function usePages<T extends { nextCursor: string | null }>(path: string | null, idle: number) {
+  return useInfiniteQuery({
+    queryKey: ["pages", path],
+    queryFn: ({ pageParam }) => get<T>(`${path}${pageParam ? `?cursor=${encodeURIComponent(pageParam)}` : ""}`),
+    initialPageParam: null as string | null,
+    getNextPageParam: (last) => last.nextCursor,
+    enabled: path !== null,
+    refetchInterval: idle,
   })
 }
 

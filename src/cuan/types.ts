@@ -1,7 +1,8 @@
 // Shapes from the public API contract (HTTP and data sections). Every ID is a string.
 
 export type Platform = 'shopee' | 'tiktok_shop' | 'scalev';
-export type Capability = 'orders' | 'products' | 'stock' | 'prices' | 'ship' | 'label' | 'webhooks' | 'finance' | 'returns';
+export type Capability = 'orders' | 'products' | 'stock' | 'prices' | 'ship' | 'label' | 'webhooks' | 'finance' | 'returns'
+  | 'chat' | 'chat_reply' | 'affiliate';
 export type OrderStatus = 'unpaid' | 'ready_to_ship' | 'processing' | 'shipped' | 'completed' | 'cancelled' | 'other';
 
 export interface Shop {
@@ -121,6 +122,44 @@ export interface OrderReturn {
   refund: Money | null;
   createdAt: string | null;
   updatedAt: string | null;
+}
+
+/** One message with a buyer. The API never names the buyer; the text is what was typed, so it can hold personal data. */
+export interface ChatMessage {
+  messageId: string;
+  from: 'buyer' | 'seller' | 'system';
+  type: 'text' | 'image' | 'video' | 'order' | 'product' | 'other';
+  platformType: string;
+  /** Only for type "text". */
+  text: string | null;
+  orderId: string | null;
+  productId: string | null;
+  sentAt: string | null;
+}
+
+export interface Conversation {
+  conversationId: string;
+  unread: number | null;
+  /** false: the platform's own rules close this conversation for replies. */
+  canReply: boolean;
+  lastMessage: ChatMessage | null;
+  createdAt: string | null;
+}
+
+/** One product of an order that came through an affiliate. null amounts are not told by the platform. */
+export interface AffiliateOrder {
+  orderId: string;
+  productId: string;
+  variantId: string | null;
+  name: string | null;
+  quantity: number;
+  creator: string | null;
+  status: 'pending' | 'completed' | 'cancelled';
+  platformStatus: string;
+  sales: Money | null;
+  commission: Money | null;
+  commissionState: 'estimated' | 'final';
+  createdAt: string;
 }
 
 export type WebhookEventType = 'order.created' | 'order.updated' | 'order.cancelled';

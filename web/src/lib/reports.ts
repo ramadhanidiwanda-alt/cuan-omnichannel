@@ -180,6 +180,47 @@ export interface OperationsReport extends ReportBase {
   }
 }
 
+export interface MaybeCompare { value: number | null; before: number | null }
+/*
+ * GET /api/reports/affiliate, with the same address as the other reports.
+ * Orders that came through an affiliate and were placed in the period, without cancelled ones. sales is what the buyer pays after refunds;
+ * commission is what the seller pays for the promotion. Amounts in another currency are counted in otherCurrency and left out.
+ */
+export interface AffiliateReport {
+  period: Period
+  previous: Period
+  /** false: none of the chosen shops gives affiliate orders. */
+  available: boolean
+  /** First WIB day with complete affiliate data for the chosen shops, or null while it was not read. */
+  dataFrom: string | null
+  /** Chosen shops without affiliate data. */
+  shopsWithout: Array<ShopRef & { name: string | null }>
+  sync: SyncState
+  /** A value of null is not known: no day of the period was read, or no order tells the amount. */
+  sales: MaybeCompare
+  orders: MaybeCompare
+  /** final is the part of value the platform has settled; the rest can still change. */
+  commission: MaybeCompare & { final: number }
+  cancelled: number
+  /** Products of an order without a sales amount or a commission. They are missing from the sums. */
+  withoutAmount: number
+  otherCurrency: number
+  days: Array<{ date: string; sales: number | null; commission: number | null }>
+  /** By sales, at most 50. creator is null when the platform does not name one. Amounts no order tells are null. */
+  creators: Array<{ creator: string | null; orders: number; units: number; sales: number | null; commission: number | null }>
+  creatorCount: number
+  /** By sales, at most 20. */
+  products: Array<ShopRef & { productId: string; name: string | null; orders: number; units: number; sales: number | null; commission: number | null }>
+  /** The newest 100, cancelled ones included. */
+  rows: Array<ShopRef & {
+    orderId: string; name: string | null; productId: string; quantity: number; creator: string | null; status: "pending" | "completed" | "cancelled"
+    sales: number | null; commission: number | null; final: boolean; createdAt: string
+    /** The order is stored here, so it can be opened. */
+    known: boolean
+  }>
+  rowCount: number
+}
+
 /** GET /api/costs */
 export interface CostsData {
   today: string

@@ -2,17 +2,17 @@ import { all, one, type Db } from '../../db.ts';
 import type { Ctx } from '../context.ts';
 import { dataFrom, historyProgress } from '../history.ts';
 import { scopeFinance } from '../finance-sync.ts';
-import { getSyncState } from '../sync.ts';
 import { notSoldSql } from '../order-state.ts';
 import { listSkus } from '../stock.ts';
 import { costOn, costSteps, EXPENSE_CATEGORIES } from '../costs.ts';
 import { COST_SHARE } from '../report-types.ts';
 import type {
   Compare, DayPoint, ExpenseCategory, FinanceReport, OperationsReport, OverviewReport, ProductSale, ProfitLoss, Quality,
-  SalesReport, ShopShare, StockReport, SyncState,
+  SalesReport, ShopShare, StockReport,
 } from '../report-types.ts';
 import { addMoney, FEE_TYPES, loadFacts, soldPieces, type Facts, type LineFact } from './facts.ts';
 import { dayOf, dayText, parseDay, periodView, shopFilter, weekday, WIB, type Range, type ReportShop, type Scope } from './scope.ts';
+import { eachDay, inRange, money, refOf, syncOf } from './shared.ts';
 
 const MAX_PRODUCTS = 50;
 /** Longer periods are drawn per week. */
@@ -20,13 +20,8 @@ const DAILY_STEPS = 62;
 /** Stock that lasts at most this many days is running out. */
 const SOON_DAYS = 14;
 
-/** Whole cents, so sums of decimal prices show no rounding noise. */
-const money = (value: number): number => Math.round(value * 100) / 100 || 0;
-const inRange = (day: number, range: Range): boolean => day >= range.from && day <= range.to;
 const ratio = (part: number, whole: number): number | null => (whole > 0 ? part / whole : null);
 const refs = (shops: ReportShop[]) => shops.map((s) => ({ platform: s.platform, shopId: s.shopId }));
-const refOf = (s: ReportShop) => ({ platform: s.platform, shopId: s.shopId, name: s.name });
-const eachDay = <T>(range: Range, make: (day: number) => T): T[] => Array.from({ length: range.days }, (_, i) => make(range.from + i));
 
 // ---- shared parts -----------------------------------------------------------
 
@@ -391,7 +386,7 @@ export function financeReport(ctx: Ctx, scope: Scope, describe: (code: string | 
     margins: margins(facts, range),
     cash: cash(db, scope),
     shopsWithoutFinance: scope.shops.filter((s) => !s.caps.has('finance')).map(refOf),
-    sync: financeSync(db, scope.shops, describe),
+    sync: syncOf(db, scope.shops.filter((s) => s.caps.has('finance')).map((s) => scopeFinance(s.platform, s.shopId)), describe),
   };
 }
 
@@ -414,21 +409,6 @@ function cash(db: Db, scope: Scope): FinanceReport['cash'] {
       const shop = scope.shops.find((s) => s.platform === r.platform && s.shopId === r.shop_id)!;
       return { ...refOf(shop), payoutId: r.payout_id, status: r.status, amount: money(r.amount), at: r.at };
     }),
-  };
-}
-
-/** One state for the money data of all chosen shops: the worst one, and the oldest moment all of them were read. */
-function financeSync(db: Db, shops: ReportShop[], describe: (code: string | null) => string): SyncState {
-  const states = shops.filter((s) => s.caps.has('finance')).map((s) => getSyncState(db, scopeFinance(s.platform, s.shopId)));
-  const failed = states.find((s) => s?.state === 'failed');
-  const state = failed ? 'failed' : states.some((s) => s?.state === 'running') ? 'running'
-    : states.length > 0 && states.every((s) => s?.state === 'ok') ? 'ok' : states.some((s) => s) ? 'idle' : null;
-  const reads = states.map((s) => s?.last_ok_at ?? null);
-  const complete = reads.filter((at) => at !== null);
-  return {
-    state,
-    lastOkAt: complete.length > 0 && complete.length === reads.length ? complete.sort()[0]! : null,
-    error: failed ? { code: failed.error_code, message: describe(failed.error_code) } : null,
   };
 }
 

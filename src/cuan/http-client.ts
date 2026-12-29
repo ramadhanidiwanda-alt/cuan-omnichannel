@@ -1,9 +1,9 @@
 import type {
-  CuanApi, LabelBody, OrderQuery, PriceBody, RangeQuery, ShipBody, StockBody,
+  CuanApi, LabelBody, MessageBody, OrderQuery, PriceBody, RangeQuery, ShipBody, StockBody,
 } from './api.ts';
 import { CuanApiError, CuanTransportError } from './api.ts';
 import type {
-  Label, LabelResult, Order, OrderFinance, OrderReturn, OrderSummary, Payout, Platform, Product, Shop, ShippingOption, Webhook, WebhookEventType, Write,
+  AffiliateOrder, ChatMessage, Conversation, Label, LabelResult, Order, OrderFinance, OrderReturn, OrderSummary, Payout, Platform, Product, Shop, ShippingOption, Webhook, WebhookEventType, Write,
 } from './types.ts';
 
 interface RequestOptions {
@@ -70,6 +70,22 @@ export class CuanHttpClient implements CuanApi {
       { query: { updatedFrom: query.from, updatedTo: query.to, cursor: query.cursor ?? undefined, limit: query.limit } });
   }
 
+  listAffiliateOrders(query: RangeQuery) {
+    return this.request<{ affiliateOrders: AffiliateOrder[]; nextCursor: string | null }>(
+      'GET', shopPath(query.platform, query.shopId, '/affiliate-orders'),
+      { query: { from: query.from, to: query.to, cursor: query.cursor ?? undefined, limit: query.limit } });
+  }
+
+  listConversations(platform: Platform, shopId: string, cursor: string | null) {
+    return this.request<{ conversations: Conversation[]; nextCursor: string | null }>(
+      'GET', shopPath(platform, shopId, '/conversations'), { query: { cursor: cursor ?? undefined, limit: 20 } });
+  }
+
+  listMessages(platform: Platform, shopId: string, conversationId: string, cursor: string | null) {
+    return this.request<{ messages: ChatMessage[]; nextCursor: string | null }>(
+      'GET', shopPath(platform, shopId, `/conversations/${seg(conversationId)}/messages`), { query: { cursor: cursor ?? undefined, limit: 20 } });
+  }
+
   listProducts(platform: Platform, shopId: string, cursor: string | null) {
     return this.request<{ products: Product[]; nextCursor: string | null }>(
       'GET', shopPath(platform, shopId, '/products'), { query: { cursor: cursor ?? undefined, limit: 50 } },
@@ -105,6 +121,10 @@ export class CuanHttpClient implements CuanApi {
 
   postLabel(platform: Platform, shopId: string, orderId: string, body: LabelBody, idempotencyKey: string) {
     return this.write(shopPath(platform, shopId, `/orders/${seg(orderId)}/label`), body, idempotencyKey);
+  }
+
+  postMessage(platform: Platform, shopId: string, conversationId: string, body: MessageBody, idempotencyKey: string) {
+    return this.write(shopPath(platform, shopId, `/conversations/${seg(conversationId)}/messages`), body, idempotencyKey);
   }
 
   listWebhooks(): Promise<Webhook[]> {

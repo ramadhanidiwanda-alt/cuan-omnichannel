@@ -10,6 +10,7 @@ export const CHANGE_STATUS: Record<ChangeStatus, string> = {
 }
 export const CAPABILITY: Record<Capability, string> = {
   orders: "Pesanan", products: "Produk", stock: "Stok", prices: "Harga", ship: "Pengiriman", label: "Label", webhooks: "Notifikasi", finance: "Biaya dan pencairan", returns: "Retur",
+  chat: "Baca chat", chat_reply: "Balas chat", affiliate: "Pesanan afiliasi",
 }
 
 /** Deadline groups, most urgent first. Tomorrow ends at midnight WIB. */
@@ -67,6 +68,10 @@ export function shopKey(shop: ShopRef): string {
 
 export function orderPath(shop: ShopRef, orderId: string): string {
   return `/pesanan/${shop.platform}/${encodeURIComponent(shop.shopId)}/${encodeURIComponent(orderId)}`
+}
+
+export function chatPath(shop: ShopRef, conversationId: string): string {
+  return `/chat?toko=${encodeURIComponent(shopKey(shop))}&percakapan=${encodeURIComponent(conversationId)}`
 }
 
 const day = new Intl.DateTimeFormat("id-ID", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Jakarta" })

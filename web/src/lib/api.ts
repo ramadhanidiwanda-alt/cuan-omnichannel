@@ -1,7 +1,7 @@
 // The JSON contract with src/web/api.ts and src/web/server.ts. Keep both sides in step.
 
 export type Platform = "shopee" | "tiktok_shop" | "scalev"
-export type Capability = "orders" | "products" | "stock" | "prices" | "ship" | "label" | "webhooks" | "finance" | "returns"
+export type Capability = "orders" | "products" | "stock" | "prices" | "ship" | "label" | "webhooks" | "finance" | "returns" | "chat" | "chat_reply" | "affiliate"
 export type OrderStatus = "unpaid" | "ready_to_ship" | "processing" | "shipped" | "completed" | "cancelled" | "other"
 export type ChangeStatus = "pending" | "sending" | "sent" | "failed" | "unknown" | "superseded"
 export type Outcome = ChangeStatus | "recorded"
@@ -83,6 +83,33 @@ export type ShipBody =
   | { method: ShippingOption["method"] }
   | { optionIndex: number; optionLabel: string; fields: Record<string, string> }
 
+/** One message with a buyer. text is only set for type "text"; the platform does not name the buyer. */
+export interface ChatMessage {
+  messageId: string
+  from: "buyer" | "seller" | "system"
+  type: "text" | "image" | "video" | "order" | "product" | "other"
+  text: string | null
+  orderId: string | null
+  productId: string | null
+  sentAt: string | null
+}
+export interface Conversation {
+  conversationId: string
+  unread: number | null
+  /** false: the platform closed this conversation for replies. */
+  canReply: boolean
+  lastMessage: ChatMessage | null
+  createdAt: string | null
+}
+/** GET {shop}/chat?cursor=, read live from the shop and never stored. canReply says whether the shop allows replies at all. */
+export interface ChatData { conversations: Conversation[]; nextCursor: string | null; canReply: boolean; readAt: string }
+/** GET {shop}/chat/{conversationId}?cursor=, newest first. reply is the last answer from this dashboard while it is not settled. */
+export interface ThreadData {
+  messages: Array<ChatMessage & { /** The order is stored here, so it can be opened. */ orderKnown: boolean; productName: string | null }>
+  nextCursor: string | null
+  reply: (Change & { text: string }) | null
+}
+
 /** GET {shop}/products?q=&unpaired=1&page= */
 export interface VariantRow {
   productId: string
@@ -128,8 +155,10 @@ export interface StockData { limit: number; skus: SkuRow[]; suggestions: Suggest
 /** GET /api/queue */
 export interface Change extends ShopRef {
   id: number
-  kind: "stock" | "price" | "ship" | "label"
+  kind: "stock" | "price" | "ship" | "label" | "message"
   orderId: string | null
+  /** Only for a chat reply. */
+  conversationId: string | null
   summary: string
   status: ChangeStatus
   note: string | null
@@ -178,7 +207,7 @@ export interface ImportPair extends ShopRef {
 }
 export interface ImportPairPlan { pairs: ImportPair[]; already: number; problems: Array<{ row: number; label: string; note: string }> }
 
-/** Every write answers a message for the seller; ship, label and price also say what happened (outcome). */
+/** Every write answers a message for the seller; ship, label, price and chat replies also say what happened (outcome). */
 export interface WriteAnswer { message: string; outcome?: Outcome; id?: number; orderId?: string }
 
 /*
@@ -187,6 +216,7 @@ export interface WriteAnswer { message: string; outcome?: Outcome; id?: number; 
  *   {shop}/orders/sync {}                      {shop}/products/sync {}
  *   {shop}/name { name }                       {shop}/price { productId, variantId, price: "89000" }
  *   {shop}/orders/{id}/ship ShipBody           {shop}/orders/{id}/label {}
+ *   {shop}/chat/{id}/reply { text }            {shop}/affiliate/sync {}
  *   /api/skus { sku, name, quantity, buffer }  /api/skus/{id} { name, quantity, buffer, expectedQuantity }
  *     (numbers; expectedQuantity is the stock on screen, and a sale since then refuses the save)
  *   /api/mappings { platform, shopId, productId, variantId, skuId }

@@ -11,6 +11,7 @@ import { Spinner } from "@/components/ui/spinner"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { ApiError, configureApi } from "@/lib/api"
 import { useSession } from "@/lib/queries"
+import { ChatPage } from "@/pages/chat"
 import { HomePage } from "@/pages/home"
 import { LoginPage } from "@/pages/login"
 import { OrdersPage } from "@/pages/orders"
@@ -21,6 +22,7 @@ import { SyncPage } from "@/pages/sync"
 import "./index.css"
 
 // The charts are only loaded when the seller opens a report.
+const AffiliatePage = lazy(() => import("@/pages/affiliate").then((m) => ({ default: m.AffiliatePage })))
 const ReportsPage = lazy(() => import("@/pages/reports").then((m) => ({ default: m.ReportsPage })))
 
 const ImportPage = lazy(() => import("@/pages/import").then((m) => ({ default: m.ImportPage })))
@@ -49,6 +51,12 @@ const router = createBrowserRouter([
       { path: "/pesanan", element: <OrdersPage />, children: [{ path: ":platform/:shopId/:orderId", element: null }] },
       { path: "/produk", element: <ProductsPage /> },
       { path: "/stok", element: <StockPage /> },
+      { path: "/chat", element: <ChatPage /> },
+      {
+        path: "/afiliasi",
+        element: <Suspense fallback={<div className="flex-1 bg-background"><LoadingRows /></div>}><AffiliatePage /></Suspense>,
+        errorElement: <LoadError title="Halaman afiliasi belum bisa dibuka" error={{ message: "Muat ulang halaman ini. Data toko tidak berubah." }} retry={() => window.location.reload()} />,
+      },
       {
         path: "/laporan/:tab?",
         element: <Suspense fallback={<div className="flex-1 bg-background"><LoadingRows /></div>}><ReportsPage /></Suspense>,
