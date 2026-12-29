@@ -242,3 +242,55 @@ test('demo data and real data are kept in separate files', () => {
     assert.deepEqual(readdirSync(dir).filter((f) => f.endsWith('.db')).sort(), ['demo.db', 'omnichannel.db']);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+// ---- import ----
+
+test('import: needs a login, takes a file larger than other requests may be, and checks before it saves', async () => {
+  const { app, client } = await server({ APP_PASSWORD: PASSWORD, CUAN_API_KEY: API_KEY });
+  const rows = Array.from({ length: 3000 }, (_, i) => ({ row: i + 2, sku: `IMPOR-${i}`, name: 'Barang dengan nama yang cukup panjang', quantity: '1.000', cost: 5000 }));
+  const body = { countedAt: new Date(Date.now() - 1000).toISOString(), rows };
+  assert.ok(JSON.stringify(body).length > 64 * 1024);
+  await client.session();
+  assert.equal((await client.post('/api/import/skus', { ...body, rows: rows.slice(0, 1) })).status, 401);
+  await login(client, PASSWORD);
+
+  const check = await client.post('/api/import/skus/check', body);
+  assert.equal(check.status, 200);
+  assert.equal(check.json.counts.create, 3000);
+  assert.equal(app.ctx.db.prepare('SELECT COUNT(*) AS n FROM skus').get()!.n, 0);
+  assert.equal((await client.post('/api/import/skus', body, 'wrong')).status, 403);
+  assert.match((await client.post('/api/import/skus', body)).json.message, /3000 SKU dibuat/);
+  assert.equal(app.ctx.db.prepare("SELECT quantity FROM skus WHERE sku = 'IMPOR-7'").get()!.quantity, 1000);
+  assert.equal((await client.post('/api/import/pairs/check', { rows: [] })).status, 400);
+  assert.equal((await client.post('/api/import/lain', {})).status, 404);
+});
+
+test('import: a database from before the import gets the new column; the order page says what the file already counted', async () => {
+  const { app, client } = await server({ APP_PASSWORD: PASSWORD, CUAN_API_KEY: API_KEY });
+  await login(client, PASSWORD);
+  const dir = mkdtempSync(join(tmpdir(), 'cuan-import-'));
+  try {
+    const file = join(dir, 'lama.db');
+    openDatabase(file).close();
+    const old = new DatabaseSync(file);
+    old.exec("ALTER TABLE skus DROP COLUMN counted_at; INSERT INTO skus (sku, name, quantity, buffer, updated_at) VALUES ('A', 'A', 3, 0, '2026-01-01T00:00:00Z')");
+    old.close();
+    const upgraded = openDatabase(file);
+    assert.deepEqual({ ...upgraded.prepare('SELECT quantity, counted_at FROM skus').get() }, { quantity: 3, counted_at: null });
+    upgraded.close();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+
+  const { db } = app.ctx;
+  db.exec(`INSERT INTO shops (platform, shop_id, capabilities) VALUES ('shopee', 'S1', 'orders');
+    INSERT INTO skus (id, sku, name, quantity, buffer, updated_at, counted_at) VALUES (900, 'X', 'X', 9, 0, '2026-01-01T00:00:00Z', '2026-01-02T00:00:00Z');
+    INSERT INTO mappings VALUES ('shopee', 'S1', 'P', 'V', 900, '2026-01-02T00:00:00Z');
+    INSERT INTO orders (platform, shop_id, order_id, status, synced_at) VALUES ('shopee', 'S1', 'O1', 'shipped', '2026-01-02T00:00:00Z');
+    INSERT INTO order_lines (platform, shop_id, order_id, line_no, product_id, variant_id, name, quantity) VALUES ('shopee', 'S1', 'O1', 1, 'P', 'V', 'Barang', 2);
+    INSERT INTO stock_movements (platform, shop_id, order_id, item_key, kind, seq, sku_id, quantity, created_at) VALUES ('shopee', 'S1', 'O1', 'P|V', 'baseline', 0, 900, 2, '2026-01-02T00:00:00Z')`);
+  const effect = async () => JSON.parse((await client.get('/api/shops/shopee/S1/orders/O1')).text).lines[0].effect as string;
+  assert.equal(await effect(), 'Sudah terhitung di stok yang diimpor.');
+  db.exec("UPDATE stock_movements SET quantity = 0 WHERE order_id = 'O1'");
+  assert.equal(await effect(), 'Belum berpengaruh.', 'a draft at the export is not in the file');
+});

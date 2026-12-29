@@ -25,6 +25,8 @@ import "./index.css"
 const AffiliatePage = lazy(() => import("@/pages/affiliate").then((m) => ({ default: m.AffiliatePage })))
 const ReportsPage = lazy(() => import("@/pages/reports").then((m) => ({ default: m.ReportsPage })))
 
+const ImportPage = lazy(() => import("@/pages/import").then((m) => ({ default: m.ImportPage })))
+
 // The server allows inline styles only with this nonce; dialogs use one to lock scrolling.
 setNonce(document.querySelector<HTMLMetaElement>('meta[name="style-nonce"]')?.content ?? "")
 
@@ -60,6 +62,11 @@ const router = createBrowserRouter([
         element: <Suspense fallback={<div className="flex-1 bg-background"><LoadingRows /></div>}><ReportsPage /></Suspense>,
         // For example a page file that is gone after an update: loading the app again fixes it.
         errorElement: <LoadError title="Laporan belum bisa dibuka" error={{ message: "Muat ulang halaman ini. Data toko tidak berubah." }} retry={() => window.location.reload()} />,
+      },
+      {
+        path: "/pindah",
+        element: <Suspense fallback={<div className="flex-1 bg-background"><LoadingRows /></div>}><ImportPage /></Suspense>,
+        errorElement: <LoadError title="Halaman belum bisa dibuka" error={{ message: "Muat ulang halaman ini. Data Anda tidak berubah." }} retry={() => window.location.reload()} />,
       },
       { path: "/sinkronisasi", element: <SyncPage /> },
       { path: "/toko", element: <ShopsPage /> },

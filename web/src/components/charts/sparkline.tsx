@@ -12,6 +12,8 @@ export function Sparkline({ label, values }: SparklineProps) {
   return (
     <svg role="img" aria-label={label} width={WIDTH} height={HEIGHT} className="inline-block">
       <line x1={2} x2={WIDTH - 2} y1={HEIGHT - 3} y2={HEIGHT - 3} stroke="var(--border)" />
+      {/* A known day between unknown ones has no line to belong to. */}
+      {values.map((v, i) => (v !== null && (values[i - 1] ?? null) === null && (values[i + 1] ?? null) === null ? <circle key={i} cx={x(i)} cy={y(v)} r={1.5} fill="var(--chart-1)" /> : null))}
       <path d={line} fill="none" stroke="var(--chart-1)" strokeWidth={1.5} strokeLinejoin="round" strokeLinecap="round" />
     </svg>
   )

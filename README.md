@@ -79,6 +79,19 @@ Kalau halaman tidak terbuka, lihat sebabnya dengan `docker compose logs`; misaln
 
 Pesanan yang sudah ada sebelum tersambung dicatat sebagai *awal* dan **tidak** mengubah stok, juga pesanan lama yang baru muncul kemudian. Isi stok master sesuai jumlah barang setelah toko tersambung.
 
+## Pindah dari aplikasi lain
+
+Kalau sebelumnya memakai omnichannel lain (misalnya Jubelio, BigSeller, Ginee, atau Desty), SKU, stok, harga modal, dan pasangan produk bisa dibawa lewat file **.xlsx** atau **.csv**. Buka **Stok → Impor file**. Kolomnya Anda cocokkan sendiri, jadi susunan file apa pun bisa dipakai asalkan ada judul kolomnya.
+
+1. Sambungkan semua toko di sini dulu, dan biarkan **Kirim perubahan ke toko** mati.
+2. Ekspor file dari aplikasi lama, lalu impor di **SKU dan stok**. Pilih kolom stok *tersedia* (sudah dikurangi pesanan yang belum dikirim), bukan stok fisik. Periksa juga waktu ekspornya, terutama kalau file sempat disimpan ulang: pesanan sebelum waktu itu dianggap sudah mengurangi stok di file, pesanan sesudahnya mengurangi stok di sini. Pesanan yang belum dibayar juga dianggap sudah terhitung di sana.
+3. SKU toko yang sama dengan SKU stok disarankan otomatis di halaman **Stok**. Kalau SKU-nya berbeda, impor file pasangannya di **Pasangan produk**. Pasangkan dulu, baru koreksi angka stok kalau perlu: pesanan yang menunggu baru dihitung saat dipasangkan.
+4. Matikan sinkron stok di aplikasi lama, baru nyalakan **Kirim perubahan ke toko**. Dua aplikasi yang sama-sama mengirim stok akan saling menimpa.
+
+Pesanan yang dibuat sesudah toko tersambung terus diikuti: kalau dibatalkan sesudah ekspor, stoknya kembali. Pesanan dari sebelum toko tersambung tidak pernah mengubah stok, jadi kalau dibatalkan, tambahkan barangnya sendiri di halaman **Stok**. Begitu juga perubahan jumlah pada pesanan lama yang terjadi sebelum produknya dipasangkan.
+
+SKU yang sudah ada tidak diubah stoknya; hanya harga modal yang masih kosong yang diisi. Di sini hanya ada satu angka stok per SKU: stok per gudang yang ada di baris terpisah bisa dijumlahkan saat impor, sedangkan yang ada di kolom terpisah perlu dijumlahkan dulu di Excel. SKU paket (bundling) dan riwayat pesanan dari aplikasi lama tidak ikut dipindahkan. File `.xls` lama perlu disimpan ulang sebagai `.xlsx`.
+
 ## Cara stok mengalir
 
 - **Stok master** adalah angka milik Anda. Setiap SKU punya stok dan *buffer*. Yang dikirim ke toko = stok − buffer (minimal 0).
@@ -136,7 +149,7 @@ Data Shopee tidak digabung dengan platform lain, sesuai ketentuan Shopee. Di **S
 - **Overselling dikurangi, tidak dihapus.** Penjualan di toko yang terjadi sebelum stok baru sampai, atau saat toko mengurangi stok sendiri, tetap bisa melebihi stok.
 - **Scalev**: stok tidak bisa diubah lewat API. Untuk Scalev hanya ada pesanan, produk dan harga: tidak ada pengiriman dan label. Pesanan Scalev diambil lewat pencocokan berkala.
 - Pesanan yang tidak punya waktu pembaruan (`updatedAt` null) tidak bisa dikejar secara berkala; API perlu memberi waktu pembaruan.
-- Pesanan yang masuk sebelum SKU dipetakan dihitung saat pemetaan dikonfirmasi.
+- Pesanan yang masuk sebelum SKU dipetakan dihitung saat pemetaan dikonfirmasi, kecuali pesanan dari sebelum waktu ekspor stok yang diimpor.
 - Ini **starter**, bukan layanan terkelola: tidak ada HA atau pemantauan.
 
 ## Keamanan

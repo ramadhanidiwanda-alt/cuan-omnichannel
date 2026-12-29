@@ -30,6 +30,8 @@ function Operations({ data }: { data: OperationsReport }) {
   // Shipping moments are only recorded from measuredFrom on. Days before it are not known, which is not the same as 0 shipped.
   const shipped = data.days.map((d) => (start !== null && d.date >= start ? d.shipped : null))
   const read = data.days.map((d) => isKnownDay(d.date, data.quality))
+  // A day before the measuring has a figure only when one of its orders was still measured. Zero there would mean "nothing late".
+  const timed = data.days.map((d, i) => d.onTime + d.late > 0 || (read[i] === true && start !== null && d.date >= start))
   const cell = (value: number | null) => (value === null ? NONE : number(value))
   const shippedKnown = shipped.some((v) => v !== null)
   const statuses = STATUSES.filter((s) => data.status[s]).map((s) => ({ key: s, name: ORDER_STATUS[s], value: data.status[s]! }))
@@ -76,9 +78,9 @@ function Operations({ data }: { data: OperationsReport }) {
         </ChartCard>
         <ChartCard className="lg:col-span-2" title="Tepat waktu dan terlambat" description="Menurut hari pesanan dibuat, hanya pesanan yang waktu kirimnya terukur."
           empty={measured ? null : "Belum ada pesanan yang waktu kirimnya terukur di periode ini."}
-          table={{ head: ["Hari", "Tepat waktu", "Terlambat"], numeric: [1, 2], rows: data.days.map((d) => [dayLabel(d.date), number(d.onTime), number(d.late)]) }}>
+          table={{ head: ["Hari", "Tepat waktu", "Terlambat"], numeric: [1, 2], rows: data.days.map((d, i) => [dayLabel(d.date), cell(timed[i] ? d.onTime : null), cell(timed[i] ? d.late : null)]) }}>
           <ColumnChart label="Pesanan tepat waktu dan terlambat" x={data.days.map((d) => d.date)} xLabel={dayLabel} format={number}
-            series={[{ key: "onTime", label: "Tepat waktu", slot: 1, values: data.days.map((d) => d.onTime) }, { key: "late", label: "Terlambat", slot: "bad", values: data.days.map((d) => d.late) }]} />
+            series={[{ key: "onTime", label: "Tepat waktu", slot: 1, values: data.days.map((d, i) => (timed[i] ? d.onTime : null)) }, { key: "late", label: "Terlambat", slot: "bad", values: data.days.map((d, i) => (timed[i] ? d.late : null)) }]} />
         </ChartCard>
       </div>
 

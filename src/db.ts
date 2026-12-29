@@ -248,6 +248,8 @@ CREATE TABLE IF NOT EXISTS activity (
 
 /** Columns added after the first release. A database made before them gets them at startup. */
 const ADDED_COLUMNS: Array<[table: string, column: string]> = [
+  // The moment an imported stock number was true. Orders made before it are already taken off that number.
+  ['skus', 'counted_at'],
   ['shops', 'label'],
   ['orders', 'ship_by'],
   ['orders', 'total_amount'],
