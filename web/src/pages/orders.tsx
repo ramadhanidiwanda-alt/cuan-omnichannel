@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import { InfoIcon, ShoppingBagIcon, StoreIcon } from "lucide-react"
+import { InfoIcon, ShoppingBagIcon, StoreIcon, TriangleAlertIcon } from "lucide-react"
 import { Link, useMatch, useNavigate, useSearchParams } from "react-router"
 
 import { BulkPanel, JobPanel, type BulkJob } from "@/components/orders/bulk-panel"
@@ -7,7 +7,7 @@ import { OrderList } from "@/components/orders/order-list"
 import { OrderPanel } from "@/components/orders/order-panel"
 import { OrdersNotAllowed } from "@/components/orders/orders-not-allowed"
 import { Pager, SearchBox, Segments, ShopPicker } from "@/components/shared/controls"
-import { EmptyState, LoadError, LoadingRows, SyncButton, SyncProblem } from "@/components/shared/page"
+import { EmptyState, LoadError, LoadingRows, SyncButton, SyncProblem, UnreadOrders } from "@/components/shared/page"
 import { FilterTabs, PanelHint, PlainPage, Strip, Workspace } from "@/components/shared/workspace"
 import { Button } from "@/components/ui/button"
 import { useWide } from "@/hooks/use-wide"
@@ -131,6 +131,7 @@ function ShopOrders({ shop, shops, all, onShop }: { shop: Shop; shops: Shop[]; a
         <FilterTabs label="Status pesanan" value={tab} onChange={(status) => show({ status, due: undefined })}
           tabs={TABS.map((t) => ({ value: t, label: t === ALL ? "Semua" : ORDER_STATUS[t], count: !data ? null : t === ALL ? totalAll : data.counts[t] ?? 0 }))} />
         {data ? <SyncProblem sync={data.sync} what="Pesanan" /> : null}
+        {data?.unreadOrders.length ? <Strip tone="warn" icon={TriangleAlertIcon}><UnreadOrders ids={data.unreadOrders} platform={shop.platform} /></Strip> : null}
         {orders.error ? <LoadError error={orders.error} retry={() => void orders.refetch()} /> : null}
         {actionable ? null : <Strip tone="neutral" icon={InfoIcon}>Pengiriman dan label {PLATFORM[shop.platform]} tidak bisa diatur dari sini. Atur langsung di {PLATFORM[shop.platform]}.</Strip>}
       </>}

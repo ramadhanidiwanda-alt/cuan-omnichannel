@@ -4,6 +4,7 @@ import { dataFrom, historyProgress } from '../history.ts';
 import { scopeFinance } from '../finance-sync.ts';
 import { notSoldSql } from '../order-state.ts';
 import { listSkus } from '../stock.ts';
+import { unreadOrders } from '../sync.ts';
 import { costOn, costSteps, EXPENSE_CATEGORIES } from '../costs.ts';
 import { COST_SHARE } from '../report-types.ts';
 import type {
@@ -30,6 +31,7 @@ interface Base { period: ReturnType<typeof periodView>; previous: ReturnType<typ
 function base(db: Db, scope: Scope, facts: Facts, shops = scope.shops): Base {
   const quality: Quality = {
     ordersWithoutPrice: 0, otherCurrency: 0, dataFrom: dataFrom(db, refs(shops)), history: historyProgress(db, refs(shops)),
+    unreadOrders: shops.reduce((sum, s) => sum + unreadOrders(db, s.platform, s.shopId).length, 0),
   };
   for (const order of facts.orders) {
     if (!inRange(order.day, scope.range)) continue;

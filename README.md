@@ -149,7 +149,9 @@ Data Shopee tidak digabung dengan platform lain, sesuai ketentuan Shopee. Di **S
 - **Overselling dikurangi, tidak dihapus.** Penjualan di toko yang terjadi sebelum stok baru sampai, atau saat toko mengurangi stok sendiri, tetap bisa melebihi stok.
 - **Scalev**: stok tidak bisa diubah lewat API. Untuk Scalev hanya ada pesanan, produk dan harga: tidak ada pengiriman dan label. Pesanan Scalev diambil lewat pencocokan berkala.
 - Pesanan yang tidak punya waktu pembaruan (`updatedAt` null) tidak bisa dikejar secara berkala; API perlu memberi waktu pembaruan.
-- Pesanan yang masuk sebelum SKU dipetakan dihitung saat pemetaan dikonfirmasi, kecuali pesanan dari sebelum waktu ekspor stok yang diimpor.
+- Pesanan yang tidak bisa dibaca dari toko dilewati supaya pesanan lain tetap masuk, ditampilkan di **Beranda**, **Pesanan**, dan **Toko**, lalu dicoba lagi otomatis. Stok ikut disesuaikan begitu pesanan itu terbaca, jadi jangan mengubah stok sendiri karenanya. Setelah 30 hari tanpa kabar baru dari toko, pesanan itu tidak dicoba lagi dan dicatat di aktivitas.
+- Pesanan yang masuk sebelum SKU dipetakan dihitung saat pemetaan dikonfirmasi, kecuali pesanan yang sudah terhitung di stok awal SKU: dari sebelum waktu ekspor (stok impor), atau dari toko yang sama sebelum stoknya dibaca (**Buat SKU & pasangkan** di halaman **Produk**, selama angka stok dari toko tidak diganti).
+- Kalau stok awal SKU diambil dari toko atau file, perubahan isi pesanan lama (barang ditambah, dikurangi, atau diganti jumlahnya) di sekitar waktu stok itu dibaca bisa tidak terhitung tepat, karena jumlah pada saat itu tidak selalu diketahui. Periksa stoknya kalau isi pesanan sering diubah.
 - Ini **starter**, bukan layanan terkelola: tidak ada HA atau pemantauan.
 
 ## Keamanan

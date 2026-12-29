@@ -7,6 +7,7 @@ export function shopState(shop: Shop): { label: string; tone: Tone } {
   if (shop.orders.error || shop.products.error) return { label: "Gagal dimuat", tone: "bad" }
   if (!shop.caps.includes("orders")) return { label: "Perlu izin pesanan", tone: "warn" }
   if (!shop.orders.lastOkAt || (shop.caps.includes("products") && !shop.products.lastOkAt)) return { label: "Belum dimuat", tone: "neutral" }
+  if (shop.unreadOrders.length) return { label: "Belum lengkap", tone: "warn" }
   return { label: "Normal", tone: "ok" }
 }
 

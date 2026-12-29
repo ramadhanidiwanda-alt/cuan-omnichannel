@@ -99,7 +99,7 @@ function ShopProducts({ shop, shops, onShop }: { shop: Shop; shops: Shop[]; onSh
       open={showBulk || (opened !== null && variant !== undefined)}
       onBack={() => { if (bulk === "picking") setBulk("off"); else if (bulk === "off") go({ varian: "" }) }}
       panel={showBulk && data ? (
-        <BulkLinkPanel shop={shop} shopLabel={label} variants={picked} skus={data.skus} sendOn={sendOn} onStart={() => setBulk("started")} onClose={clear} />
+        <BulkLinkPanel shop={shop} shopLabel={label} variants={picked} sendOn={sendOn} onStart={() => setBulk("started")} onClose={clear} />
       ) : variant && data ? (
         <VariantPanel key={current} shop={shop} shopLabel={label} variant={variant} skus={data.skus} canPrice={data.caps.includes("prices")} sendOn={sendOn} />
       ) : <PanelHint>Pilih produk di daftar untuk memasangkan SKU atau mengubah harganya.</PanelHint>}

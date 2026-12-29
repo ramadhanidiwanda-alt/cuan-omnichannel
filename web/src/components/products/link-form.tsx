@@ -11,7 +11,7 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
 import { Spinner } from "@/components/ui/spinner"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { isUncertain } from "@/components/products/batch"
-import { createSku, linkVariant, sameSku, variantTitle, type SkuOption } from "@/components/products/sku"
+import { createSku, linkFromShop, linkVariant, sameSku, variantTitle, type SkuOption } from "@/components/products/sku"
 import type { ShopRef, VariantRow } from "@/lib/api"
 
 /** Links one shop variant to an existing SKU, or creates the SKU first. */
@@ -22,7 +22,11 @@ export function LinkForm({ shop, variant, skus, sendOn }: { shop: ShopRef; varia
   const [filter, setFilter] = useState("")
   const [sku, setSku] = useState(variant.sku ?? "")
   const [name, setName] = useState(variantTitle(variant).slice(0, 120))
-  const [quantity, setQuantity] = useState(variant.stock === null ? "" : String(variant.stock))
+  // Until the seller types another number, the field follows the shop's stock. That number already lacks the orders made before it was read.
+  const [typed, setTyped] = useState<string | null>(null)
+  const shopStock = variant.stock === null ? "" : String(variant.stock)
+  const quantity = typed ?? shopStock
+  const fromShop = variant.stock !== null && typed === null
   const [created, setCreated] = useState<{ id: number; sku: string } | null>(null)
   const client = useQueryClient()
 
@@ -31,12 +35,14 @@ export function LinkForm({ shop, variant, skus, sendOn }: { shop: ShopRef; varia
     mutationFn: async () => {
       if (mode === "existing" && !created) return linkVariant(shop, variant, picked!)
       let target = created
+      const unsure = (error: unknown) => {
+        throw isUncertain(error)
+          ? new Error("Belum pasti apakah SKU sudah dibuat. Periksa daftar SKU di halaman Stok sebelum mengulang.")
+          : error
+      }
+      if (!target && fromShop) return linkFromShop(shop, variant, { sku: sku.trim(), name: name.trim(), stock: Number(quantity) }).catch(unsure)
       if (!target) {
-        const id = await createSku({ sku: sku.trim(), name: name.trim(), quantity: Number(quantity), buffer: 0 }).catch((error: unknown) => {
-          throw isUncertain(error)
-            ? new Error("Belum pasti apakah SKU sudah dibuat. Periksa daftar SKU di halaman Stok sebelum mengulang.")
-            : error
-        })
+        const id = await createSku({ sku: sku.trim(), name: name.trim(), quantity: Number(quantity), buffer: 0 }).catch(unsure)
         target = { id, sku: sku.trim() }
         setCreated(target)
       }
@@ -101,9 +107,10 @@ export function LinkForm({ shop, variant, skus, sendOn }: { shop: ShopRef; varia
               </Field>
               <Field>
                 <FieldLabel htmlFor="link-qty">Stok awal</FieldLabel>
-                <Input id="link-qty" inputMode="numeric" value={quantity} onChange={(e) => setQuantity(e.target.value)} />
+                <Input id="link-qty" inputMode="numeric" value={quantity} onChange={(e) => setTyped(e.target.value === shopStock ? null : e.target.value)} />
                 <FieldDescription>
-                  {variant.stock === null ? "Toko tidak memberi angka stok. Isi sesuai stok di gudang." : "Diisi dari stok di toko. Cadangan mulai dari 0."}
+                  {fromShop ? "Dari stok toko yang terakhir dibaca. Hanya pesanan sesudahnya yang mengurangi stok. Cadangan mulai dari 0."
+                    : `${variant.stock === null ? "Toko tidak memberi angka stok. " : ""}Isi stok sebelum dikurangi pesanan yang masuk sejak toko tersambung: pesanan itu langsung dikurangkan.`}
                 </FieldDescription>
               </Field>
             </FieldGroup>

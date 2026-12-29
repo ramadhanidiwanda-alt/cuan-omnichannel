@@ -57,7 +57,7 @@ function Note({ tone, icon: Icon, children }: { tone: "info" | "warn" | "bad"; i
 
 /** Says what is missing behind the numbers. Renders nothing when they are complete. */
 export function QualityNote({ quality, from }: { quality: Quality; /** First day of the period, to name the days without data. */ from?: string }) {
-  const { history, dataFrom, ordersWithoutPrice, otherCurrency } = quality
+  const { history, dataFrom, ordersWithoutPrice, otherCurrency, unreadOrders } = quality
   const progress = `${number(history.doneDays)} dari ${number(history.totalDays)} hari`
   const notes: ReactNode[] = []
   if (history.state === "running") notes.push(<Note key="h" tone="info" icon={HistoryIcon}><strong>Riwayat pesanan masih dimuat</strong> ({progress}). Angka di bawah masih bisa bertambah.</Note>)
@@ -66,6 +66,7 @@ export function QualityNote({ quality, from }: { quality: Quality; /** First day
   if (from && dataFrom && dataFrom > from) notes.push(<Note key="d" tone="warn" icon={InfoIcon}>Data lengkap baru ada sejak {dayLabelLong(dataFrom)}. Hari sebelum itu belum diketahui, bukan nol.</Note>)
   if (ordersWithoutPrice) notes.push(<Note key="p" tone="warn" icon={InfoIcon}>{number(ordersWithoutPrice)} pesanan punya barang tanpa harga. Barang itu belum masuk omzet.</Note>)
   if (otherCurrency) notes.push(<Note key="c" tone="warn" icon={InfoIcon}>{number(otherCurrency)} pesanan atau barang memakai mata uang selain rupiah dan tidak dihitung.</Note>)
+  if (unreadOrders) notes.push(<Note key="u" tone="warn" icon={InfoIcon}>{number(unreadOrders)} pesanan belum bisa dibaca dari toko, jadi mungkin belum masuk angka di bawah. Nomornya ada di halaman Toko.</Note>)
   return notes.length ? <ul aria-label="Kelengkapan data" className="space-y-2">{notes}</ul> : null
 }
 

@@ -104,7 +104,7 @@ export function Fact({ name, children }: { name: string; children: ReactNode }) 
 }
 
 /** A full-width notice under the page header. */
-const STRIP = { info: "bg-info-soft text-info", bad: "bg-bad-soft text-bad", ok: "bg-ok-soft text-ok", neutral: "bg-muted text-soft-foreground" }
+const STRIP = { info: "bg-info-soft text-info", bad: "bg-bad-soft text-bad", warn: "bg-warn-soft text-warn", ok: "bg-ok-soft text-ok", neutral: "bg-muted text-soft-foreground" }
 export function Strip({ tone, icon: Icon, action, children }: { tone: keyof typeof STRIP; icon?: LucideIcon; action?: ReactNode; children: ReactNode }) {
   return (
     <div role={tone === "bad" ? "alert" : undefined} className={cn("flex flex-wrap items-center gap-x-3 gap-y-2 border-b px-4 py-2.5 text-sm md:px-8", STRIP[tone])}>

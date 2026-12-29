@@ -6,8 +6,8 @@ import { Button } from "@/components/ui/button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
-import type { SyncState } from "@/lib/api"
-import { ago } from "@/lib/format"
+import type { Platform, SyncState } from "@/lib/api"
+import { ago, number, PLATFORM } from "@/lib/format"
 
 export function LoadingRows({ rows = 6 }: { rows?: number }) {
   return (
@@ -65,5 +65,19 @@ export function SyncProblem({ sync, what }: { sync: SyncState; what: string }) {
       title={`${what} terbaru belum bisa dimuat`}
       error={{ message: `${sync.error.message}${sync.lastOkAt ? ` Yang tampil adalah data ${ago(sync.lastOkAt)}.` : ""}` }}
     />
+  )
+}
+
+const NAMED = 3
+
+/** Orders the shop listed but could not give. The other orders are up to date, so this is not a failed load. */
+export function UnreadOrders({ ids, platform }: { ids: string[]; platform: Platform }) {
+  const rest = ids.length - NAMED
+  return (
+    <>
+      <strong className="font-semibold">{number(ids.length)} pesanan belum bisa dibaca:</strong>{" "}
+      <span className="font-mono text-[12.5px] break-all">{ids.slice(0, NAMED).join(", ")}</span>{rest > 0 ? `, dan ${number(rest)} lagi` : ""}.
+      {" "}Dicoba lagi otomatis, dan stok ikut disesuaikan begitu terbaca, jadi jangan ubah stok sendiri karena pesanan ini. Sementara itu, lihat pesanannya langsung di {PLATFORM[platform]}.
+    </>
   )
 }

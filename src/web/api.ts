@@ -6,8 +6,8 @@ import { CuanApiError } from '../cuan/api.ts';
 import type { DemoApi } from '../cuan/demo.ts';
 import type { Platform, ShippingOption } from '../cuan/types.ts';
 import {
-  confirmMapping, createSku, getSku, itemKey, listMappings, listSkus, removeMapping, suggestMappings, updateSku,
-  stockHistory,
+  confirmMapping, createSku, getSku, itemKey, listMappings, listSkus, pairFromShop, removeMapping, shopStock, suggestMappings,
+  updateSku, stockHistory, type VariantTarget,
 } from '../domain/stock.ts';
 import {
   checkUnknown, dispatchDue, enqueueLabel, enqueueMessage, enqueuePrice, enqueueShip, getOutboxRow, latestForTarget, listOutbox,
@@ -15,7 +15,7 @@ import {
 } from '../domain/outbox.ts';
 import {
   connectShops, getSyncState, handleWebhookEvent, listShops, refreshOrder, scopeOrders, scopeProducts, shopCaps, syncOrders,
-  syncProducts, webhookSecret,
+  syncProducts, unreadOrders, webhookSecret,
 } from '../domain/sync.ts';
 import { syncAffiliate } from '../domain/affiliate-sync.ts';
 import { addExpense, costsData, removeExpense, removeSkuCost, setFeeRate, setSkuCost } from '../domain/costs.ts';
@@ -138,6 +138,7 @@ function shopViews(ctx: Ctx) {
     name: s.label,
     caps: s.capabilities.split(',').filter(Boolean),
     orders: syncView(ctx, scopeOrders(s.platform, s.shop_id)),
+    unreadOrders: unreadOrders(ctx.db, s.platform, s.shop_id),
     products: syncView(ctx, scopeProducts(s.platform, s.shop_id)),
     variants: one<{ n: number }>(ctx.db, 'SELECT COUNT(*) AS n FROM variants WHERE platform = ? AND shop_id = ?', s.platform, s.shop_id)?.n ?? 0,
   }));
@@ -193,6 +194,7 @@ function orders(ctx: Ctx, platform: Platform, shopId: string, query: URLSearchPa
     counts, total, page, pageSize: PAGE_SIZE,
     caps: [...shopCaps(ctx.db, platform, shopId)],
     sync: syncView(ctx, scopeOrders(platform, shopId)),
+    unreadOrders: unreadOrders(ctx.db, platform, shopId),
     orders: rows.map((row) => ({
       ...orderView(row),
       items: all<{ name: string; sku: string | null; quantity: number }>(ctx.db,
@@ -229,9 +231,9 @@ function orderDetail(ctx: Ctx, platform: Platform, shopId: string, orderId: stri
     const mapping = mappings.find((m) => m.product_id === line.product_id && m.variant_id === line.variant_id);
     const own = movements.filter((m) => line.product_id !== null && line.variant_id !== null && m.item_key === itemKey(line.product_id, line.variant_id));
     const kinds = new Set(own.map((m) => m.kind));
-    const imported = own.some((m) => m.kind === 'baseline' && m.quantity > 0);
+    const atStart = own.reduce((sum, m) => sum + (m.kind === 'baseline' ? m.quantity : 0), 0) > 0;
     const effect = movements.some((m) => m.kind === 'baseline' && m.item_key === '') ? 'Sudah ada sebelum tersambung. Stok tidak diubah.'
-      : imported && row.status !== 'cancelled' ? (own.length > 1 ? 'Sudah terhitung di stok yang diimpor. Perubahan sesudahnya juga dihitung.' : 'Sudah terhitung di stok yang diimpor.')
+      : atStart && row.status !== 'cancelled' ? (own.length > 1 ? 'Sudah terhitung di stok awal SKU. Perubahan sesudahnya juga dihitung.' : 'Sudah terhitung di stok awal SKU.')
       : kinds.has('restore') && !kinds.has('sale') ? 'Stok dikembalikan.'
       : kinds.has('sale') && row.status !== 'cancelled' ? 'Mengurangi stok.'
       : kinds.has('sale') ? 'Stok sudah dikembalikan.'
@@ -324,20 +326,12 @@ function products(ctx: Ctx, platform: Platform, shopId: string, query: URLSearch
       return {
         productId: v.product_id, variantId: v.variant_id, productName: v.product_name, variantName: v.variant_name, sku: v.sku,
         price: v.price_amount === null ? null : { amount: v.price_amount, currency: v.price_currency ?? 'IDR' },
-        stock: shopStock(ctx, platform, shopId, v), masterSku: v.master_sku,
+        stock: shopStock(ctx.db, platform, shopId, v), masterSku: v.master_sku,
         priceChange: price && (price.status !== 'sent' || price.updated_at > v.refreshed_at)
           ? { status: price.status, price: (JSON.parse(price.payload) as { price: string }).price } : null,
       };
     }),
   };
-}
-
-/** The shop's stock as last read, or the number sent after that read. */
-function shopStock(ctx: Ctx, platform: Platform, shopId: string, v: { product_id: string; variant_id: string; stock_quantity: number | null; refreshed_at: string }): number | null {
-  const sent = one<{ payload: string; updated_at: string }>(ctx.db, `SELECT payload, updated_at FROM outbox
-    WHERE kind = 'stock' AND status = 'sent' AND platform = ? AND shop_id = ? AND product_id = ? AND variant_id = ? ORDER BY updated_at DESC LIMIT 1`,
-  platform, shopId, v.product_id, v.variant_id);
-  return sent && sent.updated_at > v.refreshed_at ? (JSON.parse(sent.payload) as { quantity: number }).quantity : v.stock_quantity;
 }
 
 function stock(ctx: Ctx) {
@@ -353,7 +347,7 @@ function stock(ctx: Ctx) {
         return {
           platform: m.platform, shopId: m.shop_id, productId: m.product_id, variantId: m.variant_id,
           productName: variant?.product_name ?? null, variantName: variant?.variant_name ?? null,
-          stock: variant ? shopStock(ctx, m.platform, m.shop_id, variant) : null, writable,
+          stock: variant ? shopStock(ctx.db, m.platform, m.shop_id, variant) : null, writable,
           status: writable ? latestForTarget(ctx.db, 'stock', m.platform, m.shop_id, m.product_id, m.variant_id)?.status ?? null : null,
         };
       }),
@@ -373,6 +367,18 @@ function queueView(row: OutboxRow) {
 }
 
 // ---- writes -----------------------------------------------------------------
+
+function mapFromShop(ctx: Ctx, target: VariantTarget, chosen?: { sku: string; name: string; stock: number }): ApiAnswer {
+  const done = pairFromShop(ctx, target, chosen);
+  if (!done.ok) return refuse(done.error);
+  if (done.result === 'no_sku') return ok({ skipped: true, message: 'Produk ini tidak punya SKU di toko. Pasangkan satu per satu.' });
+  if (done.result === 'no_stock') return ok({ skipped: true, message: 'Toko tidak memberi angka stok. Pasangkan satu per satu.' });
+  kick(ctx);
+  if (done.result === 'paired') return ok({ skipped: false, message: `Dipasangkan ke SKU ${done.sku}.` });
+  const text = (n: number) => n.toLocaleString('id-ID');
+  const since = done.quantity === done.stock ? '' : ` Sekarang ${text(done.quantity)}, karena ada pesanan yang masuk atau berubah setelah stok toko dibaca.`;
+  return ok({ skipped: false, message: `SKU ${done.sku} dibuat dengan stok ${text(done.stock)}.${since}` });
+}
 
 export async function writeApi(ctx: Ctx, demo: DemoApi | null, path: string, body: Record<string, unknown>): Promise<ApiAnswer> {
   const text = (name: string) => (typeof body[name] === 'string' ? (body[name] as string).trim() : '');
@@ -412,7 +418,7 @@ export async function writeApi(ctx: Ctx, demo: DemoApi | null, path: string, bod
     return ok({ message: 'Stok disimpan.' });
   }
 
-  if (path === '/api/mappings' || path === '/api/mappings/remove') {
+  if (path === '/api/mappings' || path === '/api/mappings/remove' || path === '/api/mappings/from-shop') {
     const target = { platform: text('platform') as Platform, shopId: text('shopId'), productId: text('productId'), variantId: text('variantId') };
     if (!PLATFORMS.has(target.platform) || ![target.shopId, target.productId, target.variantId].every((v) => ID_PATTERN.test(v))) {
       return refuse('Data produk tidak lengkap.');
@@ -420,6 +426,11 @@ export async function writeApi(ctx: Ctx, demo: DemoApi | null, path: string, bod
     if (path.endsWith('/remove')) {
       removeMapping(ctx, target);
       return ok({ message: 'Pasangan dilepas. Stok varian itu tidak lagi diubah dari sini.' });
+    }
+    if (path.endsWith('/from-shop')) {
+      if (body.sku === undefined) return mapFromShop(ctx, target);
+      if (!Number.isInteger(body.stock)) return refuse('Data stok tidak lengkap. Muat ulang halaman.');
+      return mapFromShop(ctx, target, { sku: text('sku'), name: text('name'), stock: number('stock') });
     }
     const result = confirmMapping(ctx, { ...target, skuId: number('skuId') });
     if (!result.ok) return refuse(result.error);

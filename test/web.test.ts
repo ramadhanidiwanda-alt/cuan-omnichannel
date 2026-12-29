@@ -95,6 +95,11 @@ test('auth: login changes the session id; a write without the CSRF token is refu
   assert.equal(app.db.prepare('SELECT COUNT(*) AS n FROM skus').get()!.n, 0);
   assert.equal((await client.post('/api/skus', sku)).status, 200);
   const history = await client.get('/api/skus/1/history');
+  const bare = { platform: 'shopee', shopId: 'S1', productId: 'P', variantId: 'V' };
+  assert.equal((await client.post('/api/mappings/from-shop', bare, '')).status, 403, 'pairing from the shop needs the token too');
+  assert.equal((await client.post('/api/mappings/from-shop', { ...bare, variantId: '' })).status, 400);
+  assert.equal((await client.post('/api/mappings/from-shop', bare)).status, 400, 'a product that was never read');
+  assert.match((await client.post('/api/mappings/from-shop', { ...bare, sku: 'A', name: 'A', stock: '5' })).json.error.message, /Data stok tidak lengkap/);
   assert.deepEqual(JSON.parse(history.text).events.map((e: { kind: string; after: number }) => [e.kind, e.after]), [['created', 1]]);
   assert.equal((await client.get('/api/skus/999/history')).status, 404);
   assert.equal((await new Client(client.base).get('/api/skus/1/history')).status, 401, 'not without logging in');
@@ -273,10 +278,10 @@ test('import: a database from before the import gets the new column; the order p
     const file = join(dir, 'lama.db');
     openDatabase(file).close();
     const old = new DatabaseSync(file);
-    old.exec("ALTER TABLE skus DROP COLUMN counted_at; INSERT INTO skus (sku, name, quantity, buffer, updated_at) VALUES ('A', 'A', 3, 0, '2026-01-01T00:00:00Z')");
+    old.exec("ALTER TABLE skus DROP COLUMN counted_at; ALTER TABLE skus DROP COLUMN counted_from; INSERT INTO skus (sku, name, quantity, buffer, updated_at) VALUES ('A', 'A', 3, 0, '2026-01-01T00:00:00Z')");
     old.close();
     const upgraded = openDatabase(file);
-    assert.deepEqual({ ...upgraded.prepare('SELECT quantity, counted_at FROM skus').get() }, { quantity: 3, counted_at: null });
+    assert.deepEqual({ ...upgraded.prepare('SELECT quantity, counted_at, counted_from FROM skus').get() }, { quantity: 3, counted_at: null, counted_from: null });
     upgraded.close();
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -290,7 +295,21 @@ test('import: a database from before the import gets the new column; the order p
     INSERT INTO order_lines (platform, shop_id, order_id, line_no, product_id, variant_id, name, quantity) VALUES ('shopee', 'S1', 'O1', 1, 'P', 'V', 'Barang', 2);
     INSERT INTO stock_movements (platform, shop_id, order_id, item_key, kind, seq, sku_id, quantity, created_at) VALUES ('shopee', 'S1', 'O1', 'P|V', 'baseline', 0, 900, 2, '2026-01-02T00:00:00Z')`);
   const effect = async () => JSON.parse((await client.get('/api/shops/shopee/S1/orders/O1')).text).lines[0].effect as string;
-  assert.equal(await effect(), 'Sudah terhitung di stok yang diimpor.');
+  assert.equal(await effect(), 'Sudah terhitung di stok awal SKU.');
   db.exec("UPDATE stock_movements SET quantity = 0 WHERE order_id = 'O1'");
   assert.equal(await effect(), 'Belum berpengaruh.', 'a draft at the export is not in the file');
+});
+
+test('pairing from the shop: created, skipped and refused each say so', async () => {
+  const { app, client } = await server({ DEMO: '1', APP_PASSWORD: PASSWORD }, { demo: false }); // the app's own, larger demo
+  await login(client, PASSWORD);
+  const from = (productId: string, variantId: string, extra: object = {}, platform = 'shopee', shopId = 'demo-shopee-1') =>
+    client.post('/api/mappings/from-shop', { platform, shopId, productId, variantId, ...extra });
+  const made = await from('P-1005', 'V-51');
+  assert.deepEqual([made.status, made.json], [200, { skipped: false, message: 'SKU BOTOL-600-HTM dibuat dengan stok 32.' }]);
+  assert.equal((await from('P-1005', 'V-51')).status, 400, 'already paired');
+  assert.deepEqual([(await from('P-1003', 'V-9')).json.skipped, (await from('P-3002', 'V-32', {}, 'scalev', 'demo-scalev-1')).json.skipped], [true, true], 'no SKU text, no stock number');
+  assert.match((await from('P-1005', 'V-52', { sku: 'PTH', name: 'Botol', stock: 26 })).json.error.message, /berubah menjadi 27/);
+  assert.equal((await from('P-1005', 'V-52', { sku: 'PTH', name: 'Botol', stock: 27 })).status, 200);
+  assert.equal(app.db.prepare("SELECT quantity FROM skus WHERE sku = 'PTH'").get()!.quantity, 27);
 });
