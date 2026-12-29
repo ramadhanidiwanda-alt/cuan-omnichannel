@@ -1,6 +1,7 @@
 import { ArrowDownIcon, ArrowUpIcon, MinusIcon } from "lucide-react"
 import { Link } from "react-router"
 
+import { InfoTip } from "@/components/shared/info-tip"
 import { percent } from "@/lib/format"
 import { cn } from "@/lib/utils"
 import type { StatTileProps } from "./types"
@@ -21,12 +22,13 @@ function Change({ ratio, upIsGood }: { ratio: number | null; upIsGood: boolean }
   )
 }
 
-export function StatTile({ label, value, change, note, href }: StatTileProps) {
+export function StatTile({ label, value, change, note, info, href }: StatTileProps) {
   return (
     <div className={cn("relative flex min-w-0 flex-col gap-1 bg-card px-5 py-4.5", href && "hover:bg-muted")}>
-      <p className="text-sm text-soft-foreground">
+      <div className="flex items-center gap-1 text-sm text-soft-foreground">
         {href ? <Link to={href} className="outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring">{label}</Link> : label}
-      </p>
+        {info ? <InfoTip about={label}>{info}</InfoTip> : null}
+      </div>
       <p className="text-2xl leading-8 font-semibold tracking-tight break-words">{value}</p>
       {change ? <Change {...change} /> : null}
       {/* Above the stretched link, so a link inside the note keeps working. */}

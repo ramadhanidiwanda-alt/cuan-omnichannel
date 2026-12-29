@@ -19,7 +19,7 @@ export function FeeRates({ fees }: { fees: ShopFee[] }) {
   return (
     <CostSection
       id="biaya-platform" title="Persentase biaya platform"
-      description="Perkiraan potongan platform dari penjualan. Hanya dipakai untuk pesanan yang angka potongannya belum diberikan platform."
+      info="Hanya dipakai untuk pesanan yang angka potongannya belum diberikan platform."
     >
       {fees.length === 0 ? <EmptyState icon={StoreIcon} title="Belum ada toko yang tersambung" /> : (
         <ul className="divide-y">{fees.map((f) => <FeeRow key={shopKey(f)} fee={f} />)}</ul>
@@ -46,9 +46,9 @@ function FeeRow({ fee }: { fee: ShopFee }) {
       <div className="min-w-0 flex-1 basis-52">
         <label htmlFor={id} className="font-medium break-words">{shopName(fee)}</label>
         <div className="mt-1 text-xs text-muted-foreground">
-          {fee.actual ? <><ToneBadge tone="ok">Angka dari platform</ToneBadge> <span className="mt-1 block">Persentase hanya untuk pesanan yang belum ada angkanya.</span></>
-            : fee.percent === null ? <><ToneBadge tone="warn">Belum diketahui</ToneBadge> <span className="mt-1 block">Toko ini belum menyediakan data biaya. Isi persentasenya supaya laba lebih tepat.</span></>
-            : <><ToneBadge tone="neutral">Perkiraan Anda</ToneBadge> <span className="mt-1 block">Toko ini belum menyediakan data biaya.</span></>}
+          {fee.actual ? <ToneBadge tone="ok">Angka dari platform</ToneBadge>
+            : fee.percent === null ? <><ToneBadge tone="warn">Belum diketahui</ToneBadge> <span className="mt-1 block">Isi persentasenya supaya laba lebih tepat.</span></>
+            : <ToneBadge tone="neutral">Perkiraan Anda</ToneBadge>}
         </div>
       </div>
       <form className="w-full @md:w-auto" onSubmit={(e) => { e.preventDefault(); setTried(true); if (percent !== null && changed && !save.isPending) save.mutate(percent) }}>

@@ -1,8 +1,10 @@
-import { useState } from "react"
+import { useRef, useState } from "react"
 import { ImageIcon, MessageCircleIcon, PackageIcon, ShoppingBagIcon, VideoIcon } from "lucide-react"
 import { Link } from "react-router"
 
+import { About } from "@/components/chat/about"
 import { buyerName, kindName } from "@/components/chat/describe"
+import { QuickReplies } from "@/components/chat/quick-replies"
 import { ChangeBadge } from "@/components/shared/badges"
 import { LoadError, LoadingRows } from "@/components/shared/page"
 import { PanelFooter, PanelTitle } from "@/components/shared/workspace"
@@ -35,10 +37,10 @@ function Bubble({ message, shop }: { message: Message; shop: Shop }) {
             <Icon aria-hidden className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
             <span className="min-w-0">
               <span className="block font-medium">{kindName(message)}</span>
-              {message.orderId ? message.orderKnown
+              {message.orderId ? message.order
                 ? <Link className="font-medium break-all text-primary hover:underline" to={orderPath(shop, message.orderId)}>{message.orderId}</Link>
                 : <span className="break-all">{message.orderId}</span> : null}
-              {message.productId ? <span className="block break-words">{message.productName ?? `Nomor produk ${message.productId}`}</span> : null}
+              {message.productId ? <span className="block break-words">{message.product?.name ?? `Nomor produk ${message.productId}`}</span> : null}
               {!message.orderId && !message.productId ? <span className="block text-[13px] text-muted-foreground">Lihat isinya di aplikasi penjual.</span> : null}
             </span>
           </span>
@@ -51,9 +53,9 @@ function Bubble({ message, shop }: { message: Message; shop: Shop }) {
 
 function meaning(reply: Reply, sendOn: boolean): string {
   switch (reply.status) {
-    case "pending": return sendOn ? "Menunggu dikirim ke pembeli." : "Hanya dicatat, pembeli belum menerimanya. Kalau pengiriman dinyalakan dalam 30 menit, balasan ini ikut dikirim. Balasan baru menggantikan yang ini."
+    case "pending": return sendOn ? "Menunggu dikirim ke pembeli." : "Belum dikirim ke pembeli. Ikut terkirim kalau pengiriman dinyalakan dalam 30 menit."
     case "sending": return "Sedang dikirim."
-    case "failed": return "Belum sampai ke pembeli. Coba lagi, atau tulis balasan baru sebagai gantinya."
+    case "failed": return "Belum sampai ke pembeli."
     default: return "Pembeli mungkin sudah menerimanya. Periksa dulu sebelum mengirim lagi."
   }
 }
@@ -72,6 +74,7 @@ function OpenReply({ reply, sendOn }: { reply: Reply; sendOn: boolean }) {
 
 function Composer({ path, blocked, closed, sendOn }: { path: string; /** Why writing has to wait. */ blocked: string | null; closed: string | null; sendOn: boolean }) {
   const [text, setText] = useState("")
+  const box = useRef<HTMLTextAreaElement>(null)
   // The server answered, so the text is now in the chat or in the open reply above. Without an answer it stays in the box.
   const write = useWrite((body: { text: string }) => post(`${path}/reply`, body), () => setText(""))
   if (closed) return <PanelFooter><p className="text-muted-foreground">{closed}</p></PanelFooter>
@@ -79,11 +82,13 @@ function Composer({ path, blocked, closed, sendOn }: { path: string; /** Why wri
   const off = blocked !== null || write.isPending
   return (
     <PanelFooter>
+      {/* Outside the form: the editor of the ready replies has its own, and saving it must never send this reply. */}
+      <QuickReplies disabled={off} onPick={(ready) => { setText((now) => (now.trim() ? `${now.trimEnd()}\n${ready}` : ready)); box.current?.focus() }} />
       <form className="flex flex-col gap-2.5" onSubmit={(e) => { e.preventDefault(); if (length && length <= MAX && !off) write.mutate({ text }) }}>
-        <Textarea aria-label="Tulis balasan" placeholder="Tulis balasan" className="max-h-40" value={text} disabled={off} aria-invalid={length > MAX || undefined} onChange={(e) => setText(e.target.value)} />
+        <Textarea ref={box} aria-label="Tulis balasan" placeholder="Tulis balasan" className="max-h-40" value={text} disabled={off} aria-invalid={length > MAX || undefined} onChange={(e) => setText(e.target.value)} />
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <p className={cn("min-w-0 flex-1 basis-40 text-[13px] text-muted-foreground", length > MAX && "text-bad")}>
-            {blocked ?? (length > MAX ? `Paling panjang ${number(MAX)} huruf, sekarang ${number(length)}.` : sendOn ? "Balasan langsung dikirim ke pembeli." : "Mode uji: balasan hanya dicatat, tidak dikirim ke pembeli.")}
+            {blocked ?? (length > MAX ? `Paling panjang ${number(MAX)} huruf, sekarang ${number(length)}.` : null)}
           </p>
           <Button type="submit" size="lg" disabled={off || !length || length > MAX}>{write.isPending ? <Spinner /> : null}{sendOn ? "Kirim balasan" : "Catat balasan"}</Button>
         </div>
@@ -111,7 +116,7 @@ export function Thread({ shop, conversationId, canReply, sendOn }: {
     : canReply === false ? "Percakapan ini sudah ditutup oleh platform, jadi tidak bisa dibalas." : null
   return (
     <>
-      <div className="shrink-0 border-b px-4 py-3 md:px-5"><PanelTitle className="text-base">{buyerName(conversationId)}</PanelTitle></div>
+      <div className="shrink-0 border-b px-4 py-3 md:px-5"><PanelTitle className="text-base">{buyerName(conversationId)}</PanelTitle>{messages ? <About messages={messages} shop={shop} /> : null}</div>
       {thread.error ? <LoadError title={messages ? "Pesan terbaru belum bisa dimuat" : "Percakapan belum bisa dimuat"} error={thread.error} retry={() => void thread.refetch()} /> : null}
       {/* Reversed, so the view starts at the newest message and stays put when older ones are added above. */}
       <div role="region" aria-label="Isi percakapan" tabIndex={0} className="flex min-h-0 flex-1 flex-col-reverse overflow-y-auto outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset">

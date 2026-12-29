@@ -68,7 +68,7 @@ function Detail({ shop, data, top }: { shop: Shop; data: OrderDetail; top: React
   const ship = canShip(caps, order.status, open?.status ?? lastShip)
   const labelButton = canLabel(caps, order.status) ? (
     <Button type="button" size="lg" variant="outline" disabled={label.busy !== null} onClick={() => void label.run(order.orderId, lastLabel)}>
-      {label.busy ? <Spinner /> : <DownloadIcon />} {shop.platform === "tiktok_shop" || lastLabel === "sent" ? "Unduh label" : "Buat label"}
+      {label.busy ? <Spinner /> : <DownloadIcon />} {shop.platform === "tiktok_shop" || lastLabel === "sent" ? "Unduh label" : sendOn ? "Buat label" : "Catat label"}
     </Button>
   ) : null
   const outside = !caps.includes("ship") && order.status === "ready_to_ship"
@@ -122,7 +122,7 @@ function Detail({ shop, data, top }: { shop: Shop; data: OrderDetail; top: React
       </PanelBody>
       {ship || labelButton || outside ? (
         <PanelFooter>
-          {outside ? <p className="text-muted-foreground">Pengiriman {PLATFORM[shop.platform]} tidak bisa diatur dari sini. Atur langsung di {PLATFORM[shop.platform]}, lalu statusnya ikut berubah di daftar ini.</p> : null}
+          {outside ? <p className="text-muted-foreground">Pengirimannya diatur langsung di {PLATFORM[shop.platform]}.</p> : null}
           {ship ? <ShipForm shop={shop} orderId={order.orderId} extra={labelButton} /> : labelButton}
         </PanelFooter>
       ) : null}

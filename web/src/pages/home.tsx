@@ -10,7 +10,7 @@ import { NearestOrders } from "@/components/orders/nearest-orders"
 import { OrdersNotAllowed } from "@/components/orders/orders-not-allowed"
 import { ShopSwitch } from "@/components/shared/controls"
 import { EmptyState, LoadError, LoadingRows, SyncProblem } from "@/components/shared/page"
-import { ScopeHeading, SEPARATE_NOTE } from "@/components/shared/scope-heading"
+import { ScopeHeading } from "@/components/shared/scope-heading"
 import { PageHeader } from "@/components/shared/workspace"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -43,7 +43,7 @@ export function HomePage() {
               title={loadingShops ? "Sedang memuat toko" : data.shopsSync.error ? "Daftar toko belum termuat" : "Belum ada toko"}
               action={<Button onClick={() => refresh.mutate()} disabled={loadingShops}>{loadingShops ? <Spinner /> : <RefreshCwIcon />} Muat toko</Button>}
             >
-              Toko yang sudah tersambung di Cuan Insight dimuat otomatis. Kalau belum muncul, tekan Muat toko.
+              Sambungkan toko di app.cuaninsight.com, lalu tekan Muat toko.
             </EmptyState>
           )}
         </div>
@@ -69,7 +69,6 @@ function Content({ data, scopes }: { data: HomeData; scopes: ReturnType<typeof u
           <div className="grid gap-x-5 gap-y-8 xl:grid-cols-2 *:min-w-0">
             {scopes.map((scope) => <section key={scope.key}><ScopeHeading scope={scope} /><Suspense fallback={wait}><SalesOverview scope={scope} home={data} half /></Suspense></section>)}
           </div>
-          <p className="text-[13px] text-muted-foreground">{SEPARATE_NOTE}</p>
         </div>
       ) : null}
       {/* Two columns that fill up on their own. On a phone they become one list, with the work before the figures. */}
@@ -78,7 +77,7 @@ function Content({ data, scopes }: { data: HomeData; scopes: ReturnType<typeof u
           {!two && scopes[0] ? <div className="max-lg:order-1"><Suspense fallback={wait}><SalesOverview key={scopes[0].key} scope={scopes[0]} home={data} /></Suspense></div> : null}
           {two ? tasks : null}
           {one ? <NearestOrders shop={one} /> : orderShops.length ? (
-            <HomeCard title="Tenggat kirim" note="Pesanan yang perlu dikirim di tiap toko. Tekan angkanya untuk membuka daftarnya."><DeadlineGrid shops={orderShops} /></HomeCard>
+            <HomeCard title="Tenggat kirim"><DeadlineGrid shops={orderShops} /></HomeCard>
           ) : null}
         </div>
         <div className={COLUMN}>

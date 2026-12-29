@@ -54,7 +54,7 @@ export function StockPage() {
 
   return (
     <Workspace
-      title="Stok" description="Dijual = Stok - Cadangan. Angka Dijual itulah yang dikirim ke toko."
+      title="Stok" info="Dijual = Stok - Cadangan. Angka Dijual itulah yang dikirim ke toko."
       actions={<>
         <Button variant="outline" asChild><Link to="/pindah"><FileUpIcon /> Impor file</Link></Button>
         <Button onClick={() => setMode("add")}><PlusIcon /> Tambah SKU</Button>

@@ -7,11 +7,11 @@ const NOTICE: Record<ShopsData["webhook"], { icon: LucideIcon; title: string; te
   on: { icon: BellIcon, title: "Notifikasi pesanan aktif", text: "Pesanan baru masuk dalam beberapa saat." },
   off: {
     icon: BellOffIcon, title: "Notifikasi pesanan tidak aktif",
-    text: "Pesanan dimuat berkala karena alamat publik aplikasi (PUBLIC_URL) belum diisi di server.",
+    text: "Pesanan dimuat berkala.",
   },
   missing: {
     icon: BellOffIcon, title: "Notifikasi pesanan belum terdaftar",
-    text: "Sementara ini pesanan tetap dimuat berkala.",
+    text: "Pesanan dimuat berkala.",
   },
 }
 

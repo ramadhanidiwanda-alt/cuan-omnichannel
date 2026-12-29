@@ -83,7 +83,7 @@ function ShopProducts({ shop, shops, onShop }: { shop: Shop; shops: Shop[]; onSh
 
   return (
     <Workspace
-      title="Produk" description="Produk per toko dan pasangannya ke SKU stok."
+      title="Produk"
       actions={<>
         <ShopPicker shops={shops} value={shop} onChange={onShop} />
         <SyncButton sync={data?.sync ?? shop.products} onSync={() => sync.mutate()} pending={sync.isPending} />

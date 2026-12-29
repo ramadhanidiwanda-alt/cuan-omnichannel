@@ -1,7 +1,7 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 
-import { get, getSession, type HomeData, type Outcome, type ShopsData, type SyncState, type WriteAnswer } from "@/lib/api"
+import { get, getSession, type ChatWaiting, type HomeData, type Outcome, type ShopsData, type SyncState, type WriteAnswer } from "@/lib/api"
 
 export function useSession() {
   return useQuery({ queryKey: ["session"], queryFn: getSession, staleTime: 30_000 })
@@ -36,6 +36,11 @@ export function usePages<T extends { nextCursor: string | null }>(path: string |
 
 export function useHome() {
   return useApi<HomeData>("/api/home", (d) => isRunning(d.shopsSync) || d.shops.some((s) => isRunning(s.orders) || isRunning(s.products)))
+}
+
+/** Conversations that wait for an answer, per shop. Each question can cost a call to the shop, so it is asked less often. */
+export function useChatWaiting() {
+  return useApi<ChatWaiting>("/api/chat/waiting", undefined, 120_000)
 }
 
 export function useShops() {

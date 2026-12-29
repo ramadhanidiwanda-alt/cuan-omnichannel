@@ -10,6 +10,7 @@ import { DemoApi } from '../src/cuan/demo.ts';
 import { CuanHttpClient } from '../src/cuan/http-client.ts';
 import type { ChatMessage, Platform, Write } from '../src/cuan/types.ts';
 import { checkUnknown, dispatchDue, enqueueMessage, getOutboxRow, recoverInterrupted, resendAfterCheck, retryFailed, sendNow, setSendEnabled } from '../src/domain/outbox.ts';
+import { confirmMapping, createSku } from '../src/domain/stock.ts';
 import { connectShops } from '../src/domain/sync.ts';
 import { readApi, writeApi } from '../src/web/api.ts';
 import { harness, type Harness } from './helpers.ts';
@@ -62,10 +63,124 @@ test('chat: conversations and messages are read from the shop and nothing of the
 
 test('chat: a card names an order as known only when it is stored here', async () => {
   const { h } = await shop();
-  const card = async () => ((await get(h, `${BASE}/7100000000000003307`)).body as any).messages.find((m: any) => m.orderId === 'DEMO-TT-4100').orderKnown;
-  assert.equal(await card(), false);
+  const card = async () => ((await get(h, `${BASE}/7100000000000003307`)).body as any).messages.find((m: any) => m.orderId === 'DEMO-TT-4100').order;
+  assert.equal(await card(), null);
   run(h.db, "INSERT INTO orders (platform, shop_id, order_id, status, synced_at) VALUES ('tiktok_shop', 'demo-tiktok-1', 'DEMO-TT-4100', 'shipped', '')");
-  assert.equal(await card(), true);
+  assert.equal((await card()).status, 'shipped');
+});
+
+test('chat: a product card tells what can be sold: the master stock when paired, else the number of the shop, never a made-up 0', async () => {
+  const { h, api } = await shop();
+  const [message] = await inShop(api);
+  api.listMessages = async () => ({ messages: [{ ...message!, type: 'product', text: null, productId: 'P1' }, { ...message!, productId: 'GONE' }], nextCursor: null });
+  const products = async () => ((await get(h, `${BASE}/${CHAT}`)).body as any).messages.map((m: any) => m.product);
+  assert.deepEqual(await products(), [null, null]);
+  const variant = (id: string, stock: number | null) => run(h.db, `INSERT INTO variants (platform, shop_id, product_id, variant_id, product_name, variant_name, stock_quantity, refreshed_at)
+    VALUES ('tiktok_shop', 'demo-tiktok-1', 'P1', ?, 'Kaos', ?, ?, '2026-12-24T00:00:00Z')`, id, id, stock);
+  variant('L', 7);
+  variant('M', 99);
+  variant('S', null);
+  const sku = createSku(h.ctx, { sku: 'KAOS-M', name: 'Kaos M', quantity: 5, buffer: 2 });
+  assert.ok(sku.ok);
+  confirmMapping(h.ctx, { ...SHOP, productId: 'P1', variantId: 'M', skuId: sku.id });
+  assert.deepEqual(await products(), [{ name: 'Kaos', variants: [{ name: 'L', stock: 7 }, { name: 'M', stock: 3 }, { name: 'S', stock: null }] }, null]);
+});
+
+test('chat: waiting counts only open conversations where the buyer wrote last, and asks the shop once in two minutes', async () => {
+  const { h, api } = await shop();
+  let calls = 0;
+  const read = api.listConversations.bind(api);
+  api.listConversations = async (...args) => { calls++; return read(...args); };
+  const waiting = async () => ((await get(h, '/api/chat/waiting')).body as any).shops;
+  const rows = (await read(SHOP.platform, SHOP.shopId, null)).conversations;
+  const expected = rows.filter((c) => c.canReply && c.lastMessage?.from === 'buyer').length;
+  assert.ok(expected > 0 && expected < rows.length);
+  assert.deepEqual(await waiting(), [{ ...SHOP, count: expected, more: false }]);
+  h.advance(1_000);
+  await Promise.all([waiting(), waiting()]);
+  assert.equal(calls, 1);
+  assert.equal((await writeApi(h.ctx, null, `${BASE}/${CHAT}/reply`, { text: TEXT })).status, 200);
+  h.advance(1_000);
+  assert.equal((await waiting())[0].count, expected - 1, 'an answer counts at once');
+  assert.equal(calls, 2);
+  h.advance(120_000);
+  // The chat page reads the same list, so the count costs no second call.
+  await get(h, BASE);
+  await waiting();
+  assert.equal(calls, 3);
+  assert.doesNotMatch(everything(h), /dikirim hari ini/);
+});
+
+test('chat: a count that could not be read is unknown, not 0, and is asked again later; a full page says there may be more', async () => {
+  const { h, api } = await shop();
+  const page = await api.listConversations(SHOP.platform, SHOP.shopId, null);
+  let calls = 0;
+  api.listConversations = async () => { calls++; throw new CuanTransportError('connection reset'); };
+  const waiting = async () => ((await get(h, '/api/chat/waiting')).body as any).shops[0];
+  assert.deepEqual(await waiting(), { ...SHOP, count: null, more: false });
+  await waiting();
+  assert.equal(calls, 1);
+  h.advance(120_000);
+  const open = page.conversations.filter((c) => c.canReply && c.lastMessage?.from === 'buyer');
+  api.listConversations = async () => ({ conversations: open, nextCursor: 'next' });
+  assert.deepEqual(await waiting(), { ...SHOP, count: open.length, more: true });
+  run(h.db, "UPDATE shops SET capabilities = 'orders'");
+  assert.deepEqual(((await get(h, '/api/chat/waiting')).body as any).shops, []);
+});
+
+test('chat: ready replies start with examples, are replaced as a whole and may be empty', async () => {
+  const { h } = await shop();
+  const read = async () => ((await get(h, '/api/chat/templates')).body as any).templates as string[];
+  const save = async (templates: unknown) => writeApi(h.ctx, null, '/api/chat/templates', { templates, was: await read() });
+  const examples = await read();
+  assert.ok(examples.length > 0);
+  for (const bad of [undefined, 'x', [1], ['x'.repeat(501)], Array.from({ length: 21 }, (_, i) => `t${i}`)]) assert.equal((await save(bad)).status, 400);
+  assert.deepEqual(await read(), examples, 'a refused list changes nothing');
+  assert.equal((await save([' Halo Kak ', '', 'Halo Kak', 'Baris 1\nBaris 2'])).status, 200);
+  assert.deepEqual(await read(), ['Halo Kak', 'Baris 1\nBaris 2']);
+  assert.equal((await save([])).status, 200);
+  assert.deepEqual(await read(), []);
+  assert.equal(all(h.db, 'SELECT id FROM outbox').length, 0);
+  const stale = await writeApi(h.ctx, null, '/api/chat/templates', { templates: ['Baru'], was: examples });
+  assert.equal(stale.status, 400, 'a list changed elsewhere is not overwritten');
+  assert.deepEqual(await read(), []);
+});
+
+test('chat: a count read before a reply arrived is old, also when it came in later or the queue sent the reply', async () => {
+  const { h, api } = await shop();
+  const waiting = async () => ((await get(h, '/api/chat/waiting')).body as any).shops[0].count;
+  const before = await waiting();
+  h.advance(1_000);
+  // The list is read, then a reply is sent, and only then the old list comes in.
+  const read = api.listConversations.bind(api);
+  let release = () => undefined as void;
+  api.listConversations = async (...args) => { const page = await read(...args); await new Promise<void>((resolve) => { release = resolve; }); return page; };
+  const slow = get(h, BASE);
+  await new Promise((resolve) => setImmediate(resolve));
+  h.advance(1_000);
+  write(h);
+  await dispatchDue(h.ctx);
+  h.advance(1_000);
+  release();
+  await slow;
+  api.listConversations = read;
+  assert.equal(await waiting(), before - 1);
+});
+
+test('chat: one shop that fails leaves the count of the other; only the first page is counted, and that is said', async () => {
+  const { h, api } = await shop();
+  run(h.db, `INSERT INTO shops (platform, shop_id, capabilities) SELECT platform, 'second', capabilities FROM shops WHERE shop_id = 'demo-tiktok-1'`);
+  const page = await api.listConversations(SHOP.platform, SHOP.shopId, null);
+  api.listConversations = async (_platform, shopId) => {
+    if (shopId === 'second') throw new CuanApiError('ACCESS_DENIED', 403, false, 'ACCESS_DENIED');
+    return { ...page, nextCursor: 'next' };
+  };
+  const rows = async () => Object.fromEntries(((await get(h, '/api/chat/waiting')).body as any).shops.map((s: any) => [s.shopId, [s.count, s.more]]));
+  const count = page.conversations.filter((c) => c.canReply && c.lastMessage?.from === 'buyer').length;
+  assert.deepEqual(await rows(), { 'demo-tiktok-1': [count, true], second: [null, false] });
+  h.advance(120_000);
+  api.listConversations = async () => ({ conversations: [], nextCursor: 'next' });
+  assert.deepEqual((await rows())['demo-tiktok-1'], [null, false], 'an empty page with more behind it says nothing');
 });
 
 test('chat: a failed read is a failure, not an empty list; a shop without chat is refused without a call', async () => {

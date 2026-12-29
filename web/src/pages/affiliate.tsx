@@ -3,13 +3,13 @@ import { HandshakeIcon, InfoIcon, StoreIcon } from "lucide-react"
 import { Link } from "react-router"
 
 import { BarList, ChartCard, ColumnChart, Donut, foldParts, StatTile } from "@/components/charts"
-import { changeRatio, ReportGrid, ReportState, TileGrid } from "@/components/reports/parts"
+import { changeRatio, PART_WEEKS, ReportGrid, ReportState, TileGrid } from "@/components/reports/parts"
 import { PeriodBar, usePeriod } from "@/components/reports/period"
 import { steps } from "@/components/reports/steps"
 import { ToneBadge } from "@/components/shared/badges"
 import { ShopSwitch } from "@/components/shared/controls"
 import { EmptyState, LoadError, LoadingRows, SyncButton, SyncProblem } from "@/components/shared/page"
-import { ScopeHeading, SEPARATE_NOTE } from "@/components/shared/scope-heading"
+import { ScopeHeading } from "@/components/shared/scope-heading"
 import { PageHeader } from "@/components/shared/workspace"
 import { Button } from "@/components/ui/button"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
@@ -38,11 +38,10 @@ export function AffiliatePage() {
           shopsQuery.error ? <div className="overflow-hidden rounded-xl border"><LoadError error={shopsQuery.error} retry={() => void shopsQuery.refetch()} /></div> : <LoadingRows />
         ) : scopes.length === 0 ? (
           <EmptyState icon={StoreIcon} title="Belum ada toko dengan data afiliasi" action={<Button asChild><Link to="/toko">Buka halaman Toko</Link></Button>}>
-            Data afiliasi tersedia untuk Shopee dan TikTok Shop. Kalau tokonya sudah tersambung, sambungkan ulang di Cuan Insight (app.cuaninsight.com) supaya izin afiliasinya ikut, lalu muat ulang daftar toko.
+            Data afiliasi tersedia untuk Shopee dan TikTok Shop. Kalau tokonya sudah tersambung, sambungkan ulang di app.cuaninsight.com, lalu muat ulang daftar toko.
           </EmptyState>
         ) : <>
           <PeriodBar period={period} />
-          {two ? <p className="text-[13px] text-muted-foreground">{SEPARATE_NOTE}</p> : null}
           <div className="grid gap-y-10 *:min-w-0">
             {scopes.map((scope) => <section key={scope.key}>{two ? <ScopeHeading scope={scope} /> : null}<Side scope={scope} query={queryOf(scope)} /></section>)}
           </div>
@@ -61,8 +60,7 @@ function Side({ scope, query }: { scope: ReportScope; query: string }) {
   return (
     <ReportState query={report}>
       {(data) => <>
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-          <p className="min-w-0 flex-1 basis-72 text-[13px] text-muted-foreground">Pesanan yang datang lewat kreator afiliasi, menurut tanggal pesanan dibuat. Yang dibatalkan tidak dihitung.</p>
+        <div className="flex justify-end">
           <SyncButton sync={data.sync} onSync={() => sync.mutate()} pending={sync.isPending} />
         </div>
         {data.sync.error ? <div className="overflow-hidden rounded-xl border"><SyncProblem sync={data.sync} what="Data afiliasi" /></div> : null}
@@ -118,14 +116,14 @@ function Figures({ data }: { data: AffiliateReport }) {
     <>
       <Notes data={data} />
       <TileGrid>
-        <StatTile label="Omzet dari afiliasi" value={amount(sales.value)} change={ratio(sales, true)} />
+        <StatTile label="Omzet dari afiliasi" info="Menurut tanggal pesanan dibuat. Pesanan yang dibatalkan tidak dihitung." value={amount(sales.value)} change={ratio(sales, true)} />
         <StatTile label="Pesanan" value={orders.value === null ? UNKNOWN : number(orders.value)} change={ratio(orders, true)} note={data.cancelled ? `${number(data.cancelled)} lagi dibatalkan` : undefined} />
         <StatTile label="Komisi" value={amount(commission.value)} change={ratio(commission, false)} note={open > 0 ? `${rupiah(open)} masih perkiraan` : undefined} />
         <StatTile label="Komisi dari omzet" value={share !== null ? percent(share) : sales.value === null || commission.value === null ? UNKNOWN : "-"} note={each !== null ? `Rata-rata ${rupiah(each)} per pesanan` : undefined} />
       </TileGrid>
       <ReportGrid>
         <ChartCard
-          className="lg:col-span-2" title={`Omzet afiliasi per ${per}`} description={group.weekly ? "Dijumlahkan per minggu mulai Senin. Minggu pertama dan terakhir bisa tidak penuh." : undefined} empty={empty}
+          className="lg:col-span-2" title={`Omzet afiliasi per ${per}`} description={group.weekly ? PART_WEEKS : undefined} empty={empty}
           table={{ head: [group.weekly ? "Minggu" : "Tanggal", "Omzet", "Komisi"], numeric: [1, 2], rows: group.x.map((date, i) => [`${group.weekly ? "Mulai " : ""}${dayLabelLong(date)}`, amount(perSales[i]), amount(perCommission[i])]) }}
         >
           <ColumnChart label={`Omzet afiliasi per ${per}`} x={group.x} xLabel={dayLabel} series={[{ key: "sales", label: "Omzet", slot: 1, values: perSales }]} format={rupiah} axis={rupiahShort} height={240} />

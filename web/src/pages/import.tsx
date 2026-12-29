@@ -17,7 +17,7 @@ export function ImportPage() {
   const go = (next: Tab) => setParams(next === "stok" ? {} : { bagian: next })
   return (
     <>
-      <PageHeader title="Pindah dari aplikasi lain" description="Bawa SKU, stok, harga modal, dan pasangan produk lewat file Excel atau CSV." />
+      <PageHeader title="Pindah dari aplikasi lain" />
       <FilterTabs label="Yang dipindahkan" value={tab} onChange={go} tabs={[{ value: "stok", label: "SKU dan stok" }, { value: "pasangan", label: "Pasangan produk" }]} />
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 pt-4 pb-10 md:px-8">
         <section className="rounded-xl bg-info-soft p-4 text-[13.5px] text-info">

@@ -5,6 +5,7 @@ import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter,
   AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
+import { InfoTip } from "@/components/shared/info-tip"
 import { Button } from "@/components/ui/button"
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group"
 import { Spinner } from "@/components/ui/spinner"
@@ -39,12 +40,11 @@ export function RupiahInput(props: React.ComponentProps<typeof InputGroupInput>)
 }
 
 /** One of the three parts of the cost page. */
-export function CostSection({ id, title, description, children }: { id: string; title: string; description: ReactNode; children: ReactNode }) {
+export function CostSection({ id, title, info, children }: { id: string; title: string; /** Behind an (i). */ info?: ReactNode; children: ReactNode }) {
   return (
     <section aria-labelledby={id} className="@container min-w-0 overflow-hidden rounded-xl border bg-background">
-      <div className="border-b px-4 py-3">
-        <h2 id={id} className="font-semibold">{title}</h2>
-        <div className="mt-0.5 text-[13px] text-muted-foreground">{description}</div>
+      <div className="flex items-center gap-1 border-b px-4 py-3">
+        <h2 id={id} className="font-semibold">{title}</h2>{info ? <InfoTip about={title}>{info}</InfoTip> : null}
       </div>
       {children}
     </section>

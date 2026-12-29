@@ -63,12 +63,7 @@ export function BulkLinkPanel({ shop, shopLabel, variants, sendOn, onStart, onCl
         </ul>
       </PanelBody>
       <PanelFooter>
-        {started ? null : (
-          <p className="text-xs text-muted-foreground">
-            {sendOn ? "Angka Dijual langsung dikirim ke toko, jadi untuk SKU yang sudah ada stok di toko ikut berganti."
-              : "Mode uji: perubahan stok hanya dicatat, belum dikirim ke toko."}
-          </p>
-        )}
+        {!started && sendOn ? <p className="text-xs text-muted-foreground">Stok di toko langsung diganti dengan angka Dijual, kalau toko mengizinkan.</p> : null}
         {batch.running ? <Button size="lg" variant="outline" onClick={batch.stop}>Berhenti</Button>
           : started ? <Button size="lg" onClick={onClose}>Selesai</Button>
           : <Button size="lg" onClick={() => { setStarted(variants); onStart(); void batch.start(variants) }}>Buat SKU & pasangkan ({number(items.length)})</Button>}

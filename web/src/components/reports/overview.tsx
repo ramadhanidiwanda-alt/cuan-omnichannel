@@ -7,7 +7,7 @@ import { WhereMoneyGoes } from "@/components/reports/finance"
 import { Part } from "@/components/reports/part"
 import { productShares } from "@/components/reports/products"
 import { shopParts, useKnownShops, type KnownShops } from "@/components/reports/shops"
-import { changeRatio, isKnownDay, QualityNote, ReportState, SalesNote, TileGrid, useTabLink } from "@/components/reports/parts"
+import { changeRatio, isKnownDay, QualityNote, SALES_INFO, ReportState, TileGrid, useTabLink } from "@/components/reports/parts"
 import { ToneBadge, type Tone } from "@/components/shared/badges"
 import { Segments } from "@/components/shared/controls"
 import { dayLabel, dayLabelLong, number, percent, rupiah, rupiahShort, shopKey } from "@/lib/format"
@@ -110,7 +110,6 @@ function Why({ data, sales }: { data: OverviewReport; sales: SalesReport | undef
       </ul>
       {products.length ? <>
         <h3 className="mt-4 text-sm font-semibold">Barang yang paling berpengaruh</h3>
-        <p className="text-[13px] text-muted-foreground">Dari barang yang terjual di periode ini.</p>
         <ul className="mt-1 divide-y">{products.map((p) => <Effect key={p.key} name={p.name} value={p.value} />)}</ul>
       </> : null}
     </ChartCard>
@@ -163,7 +162,7 @@ function Overview({ data, query, half }: { data: OverviewReport; query: string; 
   const [now, old] = [series[0]!.values, series[1]?.values]
   const orderCourse = course(data.days.map((d) => (isKnownDay(d.date, quality) ? d.orders : null)))
   const cell = (value: number | null | undefined, format: (n: number) => string) => (value === null || value === undefined ? "Belum diketahui" : format(value))
-  const sinceKnown = running && quality.dataFrom !== null && quality.dataFrom > data.period.from ? `Dijumlahkan sejak ${dayLabelLong(quality.dataFrom)}, hari pertama yang datanya lengkap. ` : ""
+  const sinceKnown = running && quality.dataFrom !== null && quality.dataFrom > data.period.from ? `Dijumlahkan sejak ${dayLabelLong(quality.dataFrom)}, hari pertama yang datanya lengkap.` : undefined
   const weekdays = perWeekday(data.days, (date) => isKnownDay(date, quality))
   const parts = shopParts(data.shops, all)
   const cost = <Link to={tab("biaya")}>Isi di Biaya</Link>
@@ -172,23 +171,22 @@ function Overview({ data, query, half }: { data: OverviewReport; query: string; 
   const profitNote: ReactNode = profit.value === null && !orders.value ? "Belum ada pesanan untuk dihitung"
     : profit.value === null ? <>Harga modal barang yang terjual belum diisi. {cost}</>
     : partCost ? <>Modal baru diketahui untuk {percent(profit.costShare ?? 0)} penjualan, jadi laba sebenarnya lebih kecil.{leftOut} {cost}</>
-    : profit.estimated ? <>Perkiraan, karena sebagian biaya atau modal belum pasti.{leftOut} {cost}</> : leftOut ? <>Setelah modal, biaya toko dan retur.{leftOut}</> : "Setelah modal, biaya toko, retur dan pengeluaran"
+    : profit.estimated ? <>Sebagian biaya atau modal belum pasti.{leftOut} {cost}</> : leftOut
   return (
     <div className="space-y-5">
       <QualityNote quality={quality} from={data.period.from} />
       <TileGrid className={half ? "xl:grid-cols-2" : undefined}>
-        <StatTile label="Omzet" value={rupiah(sales.value)} change={{ ratio: changeRatio(sales.value, sales.before), upIsGood: true }} href={tab("penjualan")} />
+        <StatTile label="Omzet" info={SALES_INFO} value={rupiah(sales.value)} change={{ ratio: changeRatio(sales.value, sales.before), upIsGood: true }} href={tab("penjualan")} />
         <StatTile label="Pesanan" value={number(orders.value)} change={{ ratio: changeRatio(orders.value, orders.before), upIsGood: true }} note={`${number(data.units.value)} barang`} href={tab("penjualan")} />
         <StatTile label={partCost ? "Laba (modal belum lengkap)" : (profit.estimated || leftOut) && profit.value !== null ? "Laba (perkiraan)" : "Laba"} value={profit.value === null ? "Belum diketahui" : rupiah(profit.value)}
           change={profit.value === null || partCost ? null : { ratio: changeRatio(profit.value, profit.before), upIsGood: true }} note={profitNote} href={tab("keuangan")} />
         <StatTile label="Rata-rata per pesanan" value={average.value === null ? (orders.value ? "Belum diketahui" : "Belum ada pesanan") : rupiah(average.value)}
           change={average.value === null ? null : { ratio: changeRatio(average.value, average.before), upIsGood: true }} />
       </TileGrid>
-      <SalesNote />
       <div className={cn("grid gap-5 *:min-w-0", !half && "lg:grid-cols-3")}>
         <ChartCard
           className={half ? undefined : "lg:col-span-2"} title={running ? "Omzet terkumpul" : "Omzet per hari"}
-          description={sinceKnown + (compared ? `Dibandingkan dengan ${dayLabelLong(data.previous.from)} sampai ${dayLabelLong(data.previous.to)}` : "Periode sebelumnya belum punya data lengkap, jadi belum dibandingkan.")}
+          description={sinceKnown}
           empty={sales.value === 0 && !sales.before ? "Belum ada penjualan di periode ini." : null}
           action={<Segments label="Cara menghitung omzet" value={running ? "total" : "day"} onChange={(v) => setRunning(v === "total")} options={[{ value: "day", label: "Per hari" }, { value: "total", label: "Terkumpul" }]} />}
           table={{
@@ -214,7 +212,7 @@ function Overview({ data, query, half }: { data: OverviewReport; query: string; 
         ) : null}
       </div>
       <div className={cn("grid gap-5 *:min-w-0", !half && "lg:grid-cols-2 xl:grid-cols-3")}>
-        <ChartCard title="Hari paling ramai" description="Rata-rata pesanan per hari" empty={data.period.days < 7 ? "Pilih periode paling sedikit 7 hari." : orders.value === 0 ? "Belum ada pesanan di periode ini." : null}
+        <ChartCard title="Rata-rata pesanan per hari" empty={data.period.days < 7 ? "Pilih periode paling sedikit 7 hari." : orders.value === 0 ? "Belum ada pesanan di periode ini." : null}
           table={{ head: ["Hari", "Rata-rata pesanan"], numeric: [1], rows: WEEKDAYS.map((w, i) => [w, weekdays[i] == null ? "Belum diketahui" : oneDecimal.format(weekdays[i])]) }}>
           <Radar label="Rata-rata pesanan per hari" axes={WEEKDAYS} format={(v) => `${oneDecimal.format(v)} pesanan`} series={[
             { key: "now", label: "Periode ini", slot: 1, values: weekdays },

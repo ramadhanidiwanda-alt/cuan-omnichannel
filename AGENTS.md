@@ -11,9 +11,12 @@ This project is a small, self-hosted dashboard for one seller. Read this before 
 5. **Orders are read per shop.** Never build a combined order list across platforms or shops. Master stock and SKU mapping may share a page. A report never shows or adds up Shopee data together with other platforms (Shopee's terms, 6.2(b)(iii)); `parseScope` refuses it, and the days-left estimate of the shared stock counts one side at a time (`stockShops`). Other platforms may be added up. "Semua toko" on the home and report pages therefore shows separate blocks (`sidesOf` in `web/src/lib/report-scope.ts`), each with its own request, heading, totals and charts; keep it that way for anything new on those pages.
 6. **Webhooks only speed things up.** The handler re-reads the order from the API and applies it with `recordOrder`; the catch-up in `syncOrders` must still find any missed order without a webhook. Keep the cursor-after-success rule and the 14-day windows. An order that was listed but stays unreadable (`isShopWide` errors never count as that) may be skipped only by keeping it in `unread_orders`, which is shown to the seller and tried again in every run; only a read at least as new as the listed state settles it.
 7. **Secrets stay server-side.** Never render `CUAN_API_KEY`, the webhook secret, or an `Authorization` header into a page, a log line, or the activity log. Log codes and counts, not payloads or buyer data.
-8. **Labels and chats are never stored.** Stream label bytes; read conversations live. The text of a reply stays in its outbox row only until it is sent or dropped, and never goes into a summary or the activity log.
+8. **Labels and chats are never stored.** Stream label bytes; read conversations live. The text of a reply stays in its outbox row only until it is sent or dropped, and never goes into a summary or the activity log. The only chat data kept are the seller's own ready replies (`src/domain/chat.ts`, in `settings`), which only fill the reply box, and a count of waiting conversations in memory. That count reads one page per shop at most every two minutes; a count that could not be read is `null`, never 0.
 9. **Keep the page policy strict.** The Content-Security-Policy allows scripts and styles from this server only. No `dangerouslySetInnerHTML`, inline scripts, `<style>` tags or files from other hosts.
-10. **UI text is Indonesian, plain words.** Loading, empty, failed and uncertain states must stay visually distinct. A recorded, failed or uncertain change is never shown as sent.
+10. **UI text is Indonesian, plain words.** Loading, empty, failed and uncertain states must stay visually distinct. A recorded, failed or uncertain change is never shown as sent. A text stays only when the seller could act wrongly or misread a number without it:
+    - No description that repeats the title or explains how to click.
+    - One warning once per page. Test mode is shown by the side menu, the phone header and the switch on Sinkronisasi, and buttons say "Catat"; do not repeat it in forms. A form does say so when saving changes the real shop.
+    - How a figure is counted and why a rule exists go behind an (i): `InfoTip`, or `info` on `ChartCard`, `StatTile`, `PageHeader` and `CostSection`. Missing or uncertain data never goes there; it stays visible.
 11. **Build the UI from what is there.** Use the shadcn/ui components in `web/src/components/ui` and the shared pieces in `web/src/components/shared` before making new ones. Add a component with `npx shadcn@latest add <name>` inside `web/`.
 12. **No runtime dependencies.** The server uses only Node.js. Packages for the UI are `devDependencies`, because Vite bundles them.
 
@@ -36,6 +39,7 @@ This project is a small, self-hosted dashboard for one seller. Read this before 
 | `src/domain/costs.ts` | Cost prices, written costs and fee percentages set by the seller |
 | `src/domain/import.ts` | SKUs, stock, cost prices and pairs from another application's file: a check that saves nothing, then the save |
 | `web/src/lib/spreadsheet.ts` | Reads .xlsx and .csv in the browser and guesses the columns; tested in `test/spreadsheet.test.ts` |
+| `src/domain/chat.ts` | Count of waiting chats, order and product details for the chat cards, ready replies |
 | `src/domain/webhook.ts` | Signature and timestamp verification |
 | `src/web/server.ts` | HTTP routing, sessions, login, webhook, label streaming, static files |
 | `src/web/api.ts` | JSON endpoints behind the dashboard; `web/src/lib/api.ts` is the same contract on the browser side, so change both |
@@ -68,4 +72,4 @@ Add a test for every change to stock, the outbox, sync or webhook handling. Incl
 
 ## Adding a platform or capability
 
-Add it to `Platform` or `Capability` in `src/cuan/types.ts` and to the labels in `src/cuan/api.ts`. Gate every write on the shop's capabilities (see `shopCaps`), and show a shop without the capability as unavailable rather than as synced.
+Add it to `Platform` or `Capability` in `src/cuan/types.ts` and to the labels in `src/cuan/api.ts`. The number at the Chat menu adds up all shops with `chat`: split it before Shopee gets that capability (rule 5). Gate every write on the shop's capabilities (see `shopCaps`), and show a shop without the capability as unavailable rather than as synced.

@@ -4,6 +4,7 @@ import { Link } from "react-router"
 
 import { BarList, ChartCard, Donut, StatTile, type Slot } from "@/components/charts"
 import { QualityNote, ReportState, TileGrid, useTabLink } from "@/components/reports/parts"
+import { InfoTip } from "@/components/shared/info-tip"
 import { ToneBadge, type Tone } from "@/components/shared/badges"
 import { Pager, SearchBox } from "@/components/shared/controls"
 import { EmptyState } from "@/components/shared/page"
@@ -52,8 +53,8 @@ function Stock({ data, oneShop }: { data: StockReport; oneShop: boolean }) {
         <div className="overflow-hidden rounded-lg border *:border-b-0">
           <Strip tone="neutral">
             {data.part
-              ? `Stok dipakai bersama semua toko, tetapi yang dihitung terjual di sini hanya dari ${PART[data.part].from}. Stok bisa habis lebih cepat dari perkiraan.`
-              : "Stok dipakai bersama, jadi halaman ini menghitung penjualan semua toko."}
+              ? `Yang dihitung terjual hanya dari ${PART[data.part].from}, padahal stoknya dipakai semua toko. Stok bisa habis lebih cepat dari perkiraan.`
+              : "Halaman ini menghitung penjualan semua toko, karena stoknya dipakai bersama."}
           </Strip>
         </div>
       ) : null}
@@ -66,17 +67,17 @@ function Stock({ data, oneShop }: { data: StockReport; oneShop: boolean }) {
         <StatTile label="Tidak bergerak" value={`${number(data.groups.idle)} SKU`} note={`tidak terjual ${data.part ? `${PART[data.part].at} ` : ""}dalam ${number(data.period.days)} hari`} />
       </TileGrid>
       <div className="grid gap-5 lg:grid-cols-2 *:min-w-0">
-        <ChartCard title="Keadaan stok" description="Jumlah SKU di tiap kelompok."
+        <ChartCard title="Keadaan stok"
           table={{ head: ["Kelompok", "SKU"], numeric: [1], rows: GROUPS.map((g) => [GROUP[g].label, number(data.groups[g])]) }}>
           <Donut label="Jumlah SKU per kelompok" format={number} parts={GROUPS.map((g) => ({ key: g, name: GROUP[g].label, value: data.groups[g], slot: GROUP_SLOT[g] }))} center={{ value: number(data.skus.length), note: "SKU" }} />
         </ChartCard>
-        <ChartCard title="Kapan stok habis" description={`Sisa hari kalau lakunya sama seperti periode ini${data.part ? `, dari penjualan ${PART[data.part].at}` : ""}.`}
+        <ChartCard title="Kapan stok habis" info={`Sisa hari kalau lakunya sama seperti periode ini${data.part ? `, dari penjualan ${PART[data.part].at}` : ""}.`}
           empty={running.length ? null : "Belum ada SKU yang terjual di periode ini, jadi belum bisa diperkirakan."}
           table={{ head: ["SKU", "Sisa hari"], numeric: [1], rows: running.map((s) => [s.sku, s.sellable === 0 ? "Habis" : number(Math.floor(s.daysLeft!))]) }}>
           <BarList label="Sisa hari stok per SKU" format={number}
             rows={running.map((s) => ({ key: String(s.id), name: s.name, title: s.sku, value: Math.min(s.daysLeft!, LONG), slot: s.sellable === 0 || s.daysLeft! <= 7 ? "bad" : GROUP_SLOT[s.group], text: s.sellable === 0 ? "Habis" : s.daysLeft! < 1 ? "< 1 hari" : s.daysLeft! > LONG ? `> ${LONG} hari` : `${number(Math.floor(s.daysLeft!))} hari` }))} />
         </ChartCard>
-        <ChartCard className="lg:col-span-2" title="Modal tertanam terbesar" description="SKU dengan nilai stok tertinggi. Stok dikali modal."
+        <ChartCard className="lg:col-span-2" title="Modal tertanam terbesar" info="Stok dikali modal."
           empty={valued.length ? null : "Belum diketahui. Isi modal per SKU di halaman Biaya."}
           table={{ head: ["SKU", "Nilai stok"], numeric: [1], rows: valued.slice(0, 8).map((s) => [s.sku, rupiah(s.value!)]) }}>
           <BarList label="Nilai stok per SKU" format={rupiahShort}
@@ -102,9 +103,9 @@ function StockList({ data }: { data: StockReport }) {
   const current = Math.min(page, Math.max(1, Math.ceil(rows.length / PAGE)))
   return (
     <section aria-label="Perkiraan stok per SKU" className="@container min-w-0 overflow-hidden rounded-xl border bg-background">
-      <div className="border-b px-4 py-3">
+      <div className="flex items-center gap-1 border-b px-4 py-3">
         <h2 className="font-semibold">Perkiraan stok per SKU</h2>
-        <p className="mt-0.5 text-[13px] text-muted-foreground">Dihitung dari rata-rata penjualan {number(data.period.days)} hari di periode ini. Penjualan bisa berubah, jadi ini perkiraan.</p>
+        <InfoTip about="perkiraan stok">Dihitung dari rata-rata penjualan {number(data.period.days)} hari di periode ini.</InfoTip>
       </div>
       <FilterTabs label="Kelompok stok" value={group} onChange={(g) => { setGroup(g); setPage(1) }}
         tabs={[{ value: "all", label: "Semua", count: data.skus.length }, ...GROUPS.map((g) => ({ value: g, label: GROUP[g].label, count: data.groups[g] }))]} />

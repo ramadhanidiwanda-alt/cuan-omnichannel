@@ -84,17 +84,14 @@ export function BulkPanel({ shop, caps, orders, onRemove, onClear, onStart }: {
               {METHODS.map(([value, label]) => <Choice key={value} value={value}>{label}</Choice>)}
             </RadioGroup>
             <p className="text-xs text-muted-foreground">
-              Untuk tiap pesanan dipakai jadwal atau pilihan pertama yang tersedia. Yang perlu isian tambahan tidak diatur; atur satu per satu.
+              Dipakai jadwal pertama yang tersedia. Pesanan yang perlu isian tambahan dilewati.
             </p>
           </>
         ) : null}
-        <p className="text-xs font-medium">
-          {sendOn ? "Ini mengubah toko asli." : "Mode uji: pengiriman dan label baru hanya dicatat, toko tidak berubah."}
-          {caps.includes("label") ? " Tiap label diunduh sebagai PDF tersendiri." : ""}
-        </p>
+        {sendOn ? <p className="text-xs font-medium">Ini mengubah toko asli.</p> : null}
         <div className="flex gap-2 *:flex-1">
           {caps.includes("label") ? (
-            <Button size="lg" variant="outline" disabled={!toLabel.length} onClick={() => onStart({ kind: "label", shop, caps, orders: toLabel })}><DownloadIcon /> Label ({number(toLabel.length)})</Button>
+            <Button size="lg" variant="outline" disabled={!toLabel.length} onClick={() => onStart({ kind: "label", shop, caps, orders: toLabel })}><DownloadIcon /> {sendOn || shop.platform === "tiktok_shop" ? "Label" : "Catat label"} ({number(toLabel.length)})</Button>
           ) : null}
           {caps.includes("ship") ? (
             <Button size="lg" disabled={!toShip.length} onClick={() => onStart({ kind: "ship", shop, caps, orders: toShip, method })}><TruckIcon /> {sendOn ? "Atur kirim" : "Catat"} ({number(toShip.length)})</Button>

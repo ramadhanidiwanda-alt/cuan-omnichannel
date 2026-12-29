@@ -109,18 +109,14 @@ export function LinkForm({ shop, variant, skus, sendOn }: { shop: ShopRef; varia
                 <FieldLabel htmlFor="link-qty">Stok awal</FieldLabel>
                 <Input id="link-qty" inputMode="numeric" value={quantity} onChange={(e) => setTyped(e.target.value === shopStock ? null : e.target.value)} />
                 <FieldDescription>
-                  {fromShop ? "Dari stok toko yang terakhir dibaca. Hanya pesanan sesudahnya yang mengurangi stok. Cadangan mulai dari 0."
+                  {fromShop ? "Dari stok toko yang terakhir dibaca. Hanya pesanan sesudahnya yang mengurangi stok."
                     : `${variant.stock === null ? "Toko tidak memberi angka stok. " : ""}Isi stok sebelum dikurangi pesanan yang masuk sejak toko tersambung: pesanan itu langsung dikurangkan.`}
                 </FieldDescription>
               </Field>
             </FieldGroup>
           )}
           {save.error ? <Alert variant="destructive"><AlertDescription>{save.error.message}</AlertDescription></Alert> : null}
-          <p className="text-xs text-muted-foreground">
-            {sendOn
-              ? "Setelah dipasangkan, angka Dijual SKU ini langsung dikirim ke toko dan mengganti stok di toko (jika toko mengizinkan)."
-              : "Mode uji: pasangan disimpan, perubahan stok hanya dicatat dan belum dikirim ke toko."}
-          </p>
+          {sendOn ? <p className="text-xs text-muted-foreground">Stok di toko langsung diganti dengan angka Dijual SKU ini, kalau toko mengizinkan.</p> : null}
           <Button type="submit" size="lg" disabled={!ready || save.isPending}>
               {save.isPending ? <Spinner /> : null}
               {created ? "Pasangkan lagi" : mode === "existing" ? "Pasangkan" : "Buat SKU & pasangkan"}

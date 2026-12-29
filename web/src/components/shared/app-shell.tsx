@@ -14,19 +14,22 @@ import {
 import { useIsMobile } from "@/hooks/use-mobile"
 import { post, type Session } from "@/lib/api"
 import { number } from "@/lib/format"
-import { useHome } from "@/lib/queries"
+import { useChatWaiting, useHome } from "@/lib/queries"
 import { cn } from "@/lib/utils"
 
-interface NavItem { to: string; label: string; icon: LucideIcon; count?: number; tone?: string; /** Heading above the entry; entries without one come first. */ group?: string }
+interface NavItem { to: string; label: string; icon: LucideIcon; count?: number; /** The count is a lower limit. */ more?: boolean; /** Not known, which is not the same as 0. */ unknown?: boolean; tone?: string; /** Heading above the entry; entries without one come first. */ group?: string }
 
 function useNav(): NavItem[] {
   const home = useHome().data
+  const chat = useChatWaiting()
+  const chats = chat.data?.shops
+  const unread = chats ? chats.some((s) => s.count === null) : chat.isError
   return [
     { to: "/", label: "Beranda", icon: HouseIcon },
     { to: "/pesanan", label: "Pesanan", icon: ShoppingBagIcon, count: home?.shops.reduce((sum, s) => sum + s.ready, 0) },
     { to: "/stok", label: "Stok", icon: BoxesIcon, count: home?.lowStock.count, tone: "bg-warn-soft text-warn" },
     { to: "/produk", label: "Produk", icon: PackageIcon, count: home?.unmapped },
-    { to: "/chat", label: "Chat", icon: MessageCircleIcon },
+    { to: "/chat", label: "Chat", icon: MessageCircleIcon, count: chats?.reduce((sum, s) => sum + (s.count ?? 0), 0), more: unread || chats?.some((s) => s.more), unknown: unread, tone: "bg-info-soft text-info" },
     { to: "/laporan", label: "Laporan", icon: ChartNoAxesCombinedIcon, group: "Usaha" },
     { to: "/afiliasi", label: "Afiliasi", icon: HandshakeIcon, group: "Usaha" },
     { to: "/sinkronisasi", label: "Sinkronisasi", icon: ArrowLeftRightIcon, count: home ? home.queue.failed + home.queue.unknown : 0, tone: "bg-bad-soft text-bad", group: "Usaha" },
@@ -36,6 +39,9 @@ function useNav(): NavItem[] {
 
 const isAt = (pathname: string, to: string) => (to === "/" ? pathname === "/" : pathname.startsWith(to))
 
+/** In place of a number that could not be read. */
+const Unknown = () => <span title="Belum bisa dibaca" className="text-[13px] text-muted-foreground"><span aria-hidden>?</span><span className="sr-only">, jumlahnya belum bisa dibaca</span></span>
+
 function SideNav() {
   const { pathname } = useLocation()
   const items = useNav()
@@ -43,12 +49,12 @@ function SideNav() {
     <div key={group ?? ""} className="mb-4">
       {group ? <p className="px-2.5 pt-1 pb-2 text-[13px] text-muted-foreground">{group}</p> : null}
       <SidebarMenu className="gap-0.5">
-        {items.filter((i) => i.group === group).map(({ to, label, icon: Icon, count, tone }) => (
+        {items.filter((i) => i.group === group).map(({ to, label, icon: Icon, count, more, unknown, tone }) => (
           <SidebarMenuItem key={to}>
             <SidebarMenuButton asChild isActive={isAt(pathname, to)} className="h-10 gap-3 rounded-lg px-2.5 text-[15px] font-medium [&_svg]:size-4.5">
               <Link to={to} aria-current={isAt(pathname, to) ? "page" : undefined}>
                 <Icon /><span className="flex-1">{label}</span>
-                {count ? <span className={cn("text-[13px] tabular-nums", tone ? "rounded-md px-1.5 leading-5 font-semibold" : "font-normal text-muted-foreground", tone)}>{number(count)}</span> : null}
+                {count ? <span className={cn("text-[13px] tabular-nums", tone ? "rounded-md px-1.5 leading-5 font-semibold" : "font-normal text-muted-foreground", tone)}>{number(count)}{more ? "+" : ""}</span> : unknown ? <Unknown /> : null}
               </Link>
             </SidebarMenuButton>
           </SidebarMenuItem>
@@ -62,8 +68,8 @@ function SideNav() {
 const BOTTOM = ["/", "/pesanan", "/stok", "/laporan"]
 const BOTTOM_ITEM = "relative flex h-14.5 min-w-0 flex-col items-center justify-center gap-1 text-xs font-medium text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
 
-function BottomCount({ count, tone }: Pick<NavItem, "count" | "tone">) {
-  return tone && count ? <span className={cn("absolute top-1.5 left-1/2 ml-1.5 rounded-sm px-1 text-[11px] leading-4 font-semibold tabular-nums", tone)}>{number(count)}</span> : null
+function BottomCount({ count, more, tone }: Pick<NavItem, "count" | "more" | "tone">) {
+  return tone && count ? <span className={cn("absolute top-1.5 left-1/2 ml-1.5 rounded-sm px-1 text-[11px] leading-4 font-semibold tabular-nums", tone)}>{number(count)}{more ? "+" : ""}</span> : null
 }
 
 function MoreNav({ items }: { items: NavItem[] }) {
@@ -72,7 +78,8 @@ function MoreNav({ items }: { items: NavItem[] }) {
   const phone = useIsMobile()
   const here = items.some((i) => isAt(pathname, i.to))
   // Only entries with a tone are warnings; the others are plain amounts.
-  const warning = items.find((i) => i.tone && i.count)
+  // The last one is the most serious.
+  const warning = items.findLast((i) => i.tone && i.count)
   return (
     <Sheet open={open && phone} onOpenChange={setOpen}>
       <SheetTrigger
@@ -80,19 +87,19 @@ function MoreNav({ items }: { items: NavItem[] }) {
         className={cn(BOTTOM_ITEM, "cursor-pointer", here && "text-primary")}
       >
         <EllipsisIcon className="size-5" />Lainnya
-        <BottomCount count={warning?.count} tone={warning?.tone} />
+        <BottomCount count={warning?.count} more={warning?.more} tone={warning?.tone} />
       </SheetTrigger>
       <SheetContent side="bottom" className="gap-0 rounded-t-xl pb-[env(safe-area-inset-bottom)]">
         <SheetHeader><SheetTitle>Lainnya</SheetTitle><SheetDescription className="sr-only">Halaman lain di dashboard ini</SheetDescription></SheetHeader>
         <nav aria-label="Menu lainnya" className="flex flex-col px-2 pb-3">
-          {items.map(({ to, label, icon: Icon, count, tone }) => (
+          {items.map(({ to, label, icon: Icon, count, more, unknown, tone }) => (
             <SheetClose asChild key={to}>
               <Link
                 to={to} aria-current={isAt(pathname, to) ? "page" : undefined}
                 className="flex h-12 items-center gap-3 rounded-md px-3 font-medium outline-none hover:bg-secondary focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset aria-[current=page]:text-primary"
               >
                 <Icon className="size-5" /><span className="flex-1">{label}</span>
-                {count ? <span className={cn("text-xs tabular-nums", tone ? "rounded-sm px-1.5 leading-4.5 font-semibold" : "text-muted-foreground", tone)}>{number(count)}</span> : null}
+                {count ? <span className={cn("text-xs tabular-nums", tone ? "rounded-sm px-1.5 leading-4.5 font-semibold" : "text-muted-foreground", tone)}>{number(count)}{more ? "+" : ""}</span> : unknown ? <Unknown /> : null}
               </Link>
             </SheetClose>
           ))}

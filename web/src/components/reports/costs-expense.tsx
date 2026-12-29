@@ -21,7 +21,7 @@ const CATEGORIES = Object.keys(EXPENSE) as ExpenseCategory[]
 export function Expenses({ data }: { data: CostsData }) {
   const names = new Map(data.fees.map((s) => [shopKey(s), shopName(s)]))
   return (
-    <CostSection id="biaya-lain" title="Biaya lain" description="Biaya usaha di luar modal barang dan potongan platform, misalnya iklan, kemasan atau gaji.">
+    <CostSection id="biaya-lain" title="Biaya lain">
       <ExpenseForm data={data} />
       {data.expenses.length === 0 ? (
         <EmptyState icon={ReceiptIcon} title="Belum ada biaya yang dicatat">Biaya yang dicatat di sini mengurangi laba di laporan Keuangan.</EmptyState>
@@ -97,7 +97,7 @@ function ExpenseForm({ data }: { data: CostsData }) {
       </div>
       {shop === "" && data.fees.some((s) => s.platform === "shopee") && data.fees.some((s) => s.platform !== "shopee") ? (
         <p className="text-[13px] text-muted-foreground">
-          Laporan Shopee selalu terpisah dari platform lain, jadi biaya seluruh usaha hanya disebut di sana dan tidak mengurangi laba. Pilih toko supaya biayanya ikut dihitung.
+          Biaya seluruh usaha tidak mengurangi laba di laporan. Pilih toko supaya ikut dihitung.
         </p>
       ) : null}
       {tried && problem ? <FieldError>{problem}</FieldError> : null}

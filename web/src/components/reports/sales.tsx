@@ -1,7 +1,7 @@
 import { useState } from "react"
 
 import { BarList, ChartCard, ColumnChart, Donut, Heatmap } from "@/components/charts"
-import { isKnownDay, QualityNote, ReportGrid, ReportState, SalesNote } from "@/components/reports/parts"
+import { isKnownDay, PART_WEEKS, QualityNote, ReportGrid, ReportState, SALES_INFO } from "@/components/reports/parts"
 import { productShares } from "@/components/reports/products"
 import { shopSeries, useKnownShops } from "@/components/reports/shops"
 import { steps } from "@/components/reports/steps"
@@ -27,7 +27,7 @@ function Products({ products, count, course }: { products: ProductSale[]; count:
   return (
     <ChartCard
       className="lg:col-span-2" title="Produk terlaris"
-      description={`${count > top.length ? `${number(top.length)} teratas dari ${number(count)} produk yang terjual.` : "Semua produk yang terjual."}${count > products.length ? ` Daftar ini diambil dari ${number(products.length)} produk dengan omzet terbesar.` : ""}`}
+      description={`${count > top.length ? `${number(top.length)} teratas dari ${number(count)} produk yang terjual.` : ""}${count > products.length ? ` Daftar ini diambil dari ${number(products.length)} produk dengan omzet terbesar.` : ""}`}
       empty={products.length ? null : "Belum ada produk yang terjual di periode ini."}
       action={
         <Segments label="Urutkan produk" value={by} onChange={setBy} options={[{ value: "sales", label: "Omzet" }, { value: "units", label: "Jumlah" }]} />
@@ -61,7 +61,6 @@ function Sales({ data }: { data: SalesReport }) {
   const sold = days.some((d) => d.sales > 0)
   const ordered = days.some((d) => d.orders > 0)
   const per = group.weekly ? "minggu" : "hari"
-  const when = group.weekly ? "Dijumlahkan per minggu mulai Senin. Minggu pertama dan terakhir bisa tidak penuh." : undefined
   const stepName = (date: string) => (group.weekly ? `Mulai ${dayLabelLong(date)}` : dayLabelLong(date))
   const cell = (v: number | null | undefined, format: (n: number) => string) => (v === null || v === undefined ? UNKNOWN : format(v))
   const paid = payment.cod + payment.prepaid + payment.unknown
@@ -72,10 +71,9 @@ function Sales({ data }: { data: SalesReport }) {
   return (
     <>
       <QualityNote quality={quality} from={data.period.from} />
-      <SalesNote />
       <ReportGrid>
         <ChartCard
-          className="lg:col-span-2" title={`Omzet per ${per}${sales.length > 1 ? " dan toko" : ""}`} description={when} empty={sold ? null : "Belum ada penjualan di periode ini."}
+          className="lg:col-span-2" title={`Omzet per ${per}${sales.length > 1 ? " dan toko" : ""}`} info={SALES_INFO} description={group.weekly ? PART_WEEKS : undefined} empty={sold ? null : "Belum ada penjualan di periode ini."}
           table={{
             head: [group.weekly ? "Minggu" : "Tanggal", ...(sales.length > 1 ? sales.map((s) => s.label) : []), "Total"], numeric: sales.map((_, i) => i + 1).concat(sales.length + 1),
             rows: group.x.map((date, i) => [stepName(date), ...(sales.length > 1 ? sales.map((s) => cell(s.values[i], rupiah)) : []), cell(totals[i], rupiah)]),
@@ -84,7 +82,7 @@ function Sales({ data }: { data: SalesReport }) {
           <ColumnChart label={`Omzet per ${per}`} x={group.x} xLabel={dayLabel} series={sales} format={rupiah} axis={rupiahShort} height={260} />
         </ChartCard>
         <ChartCard
-          className={shops.length > 1 ? undefined : "lg:col-span-2"} title={`Pesanan per ${per}`} description={when} empty={ordered ? null : "Belum ada pesanan di periode ini."}
+          className={shops.length > 1 ? undefined : "lg:col-span-2"} title={`Pesanan per ${per}`} empty={ordered ? null : "Belum ada pesanan di periode ini."}
           table={{ head: [group.weekly ? "Minggu" : "Tanggal", "Pesanan"], numeric: [1], rows: group.x.map((date, i) => [stepName(date), cell(orders[i], number)]) }}
         >
           <ColumnChart label={`Pesanan per ${per}`} x={group.x} xLabel={dayLabel} series={[{ key: "orders", label: "Pesanan", slot: 1, values: orders }]} format={(v) => `${number(v)} pesanan`} axis={number} />
@@ -110,7 +108,7 @@ function Sales({ data }: { data: SalesReport }) {
           <Donut label="Omzet per barang" parts={products.parts} format={rupiah} center={{ value: rupiahShort(allSales), note: "total omzet" }} />
         </ChartCard>
         <ChartCard
-          title={`Omzet barang per ${per}`} description={when} empty={products.parts.length ? null : "Belum ada produk yang terjual di periode ini."}
+          title={`Omzet barang per ${per}`} empty={products.parts.length ? null : "Belum ada produk yang terjual di periode ini."}
           table={{ head: [group.weekly ? "Minggu" : "Tanggal", ...perProduct.map((s) => s.label)], numeric: perProduct.map((_, i) => i + 1), rows: group.x.map((date, i) => [stepName(date), ...perProduct.map((s) => cell(s.values[i], rupiah))]) }}
         >
           <ColumnChart label={`Omzet barang per ${per}`} x={group.x} xLabel={dayLabel} series={perProduct} format={rupiah} axis={rupiahShort} height={260} />
