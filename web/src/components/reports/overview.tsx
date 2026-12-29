@@ -6,43 +6,54 @@ import { ChartCard, Donut, LineChart, Radar, Radial, StatTile, type Series } fro
 import { WhereMoneyGoes } from "@/components/reports/finance"
 import { Part } from "@/components/reports/part"
 import { productShares } from "@/components/reports/products"
-import { shopParts, useKnownShops } from "@/components/reports/shops"
+import { shopParts, useKnownShops, type KnownShops } from "@/components/reports/shops"
 import { changeRatio, isKnownDay, QualityNote, ReportState, SalesNote, TileGrid, useTabLink } from "@/components/reports/parts"
 import { ToneBadge, type Tone } from "@/components/shared/badges"
 import { Segments } from "@/components/shared/controls"
-import { dayLabel, dayLabelLong, number, percent, rupiah, rupiahShort } from "@/lib/format"
-import { COST_SHARE, type FinanceReport, type OperationsReport, type OverviewReport, type SalesReport } from "@/lib/reports"
+import { dayLabel, dayLabelLong, number, percent, rupiah, rupiahShort, shopKey } from "@/lib/format"
+import { useApi, useHome } from "@/lib/queries"
+import { COST_SHARE, type CostsData, type FinanceReport, type OperationsReport, type OverviewReport, type SalesReport } from "@/lib/reports"
 import { useReport } from "@/lib/use-report"
 import { cn } from "@/lib/utils"
 
 type Kind = OverviewReport["attention"][number]["kind"]
 
-function Attention({ items }: { items: OverviewReport["attention"] }) {
+interface Row { key: string; to: string | null; tone: Tone; count: number; title: string; note: string }
+
+function Attention({ items, shops, all }: { items: OverviewReport["attention"]; shops: OverviewReport["shops"]; all: KnownShops }) {
   const tab = useTabLink()
-  const text: Record<Kind, { to: string; tone: Tone; title: string; note: string }> = {
-    late: { to: "/pesanan", tone: "bad", title: "Pesanan terlambat dikirim", note: "Sudah lewat tenggat dari toko" },
+  const home = useHome().data
+  const text: Record<Exclude<Kind, "late">, { to: string; tone: Tone; title: string; note: string }> = {
     stockout: { to: tab("stok"), tone: "warn", title: "Stok habis atau segera habis", note: "Lihat sisa harinya" },
     loss: { to: tab("keuangan"), tone: "bad", title: "Barang dijual di bawah modal", note: "Harga jual lebih kecil dari harga modal" },
     no_cost: { to: tab("biaya"), tone: "warn", title: "Barang terjual tanpa harga modal", note: "Laba belum bisa dihitung penuh" },
     cancel: { to: tab("operasional"), tone: "neutral", title: "Pesanan batal bertambah", note: "Jumlah batal di periode ini, porsinya naik jelas dari sebelumnya" },
     return: { to: tab("operasional"), tone: "warn", title: "Retur belum selesai", note: "Lihat alasan dan nilainya" },
   }
-  const shown = items.filter((i) => i.count > 0)
+  // Orders are always listed for one shop, so late ones get a row, and a link, per shop.
+  const late = (count: number): Row[] => {
+    const row = { tone: "bad" as const, note: "Sudah lewat tenggat dari toko" }
+    const link = (key: string) => `/pesanan?toko=${encodeURIComponent(key)}&due=late`
+    if (shops.length === 1) return [{ ...row, key: "late", to: link(shopKey(shops[0]!)), count, title: "Pesanan terlambat dikirim" }]
+    const own = shops.flatMap((s) => {
+      const n = home?.shops.find((h) => shopKey(h) === shopKey(s))?.due.late ?? 0
+      return n ? [{ ...row, key: `late-${shopKey(s)}`, to: link(shopKey(s)), count: n, title: `Pesanan ${all.label(s)} terlambat dikirim` }] : []
+    })
+    return own.length ? own : [{ ...row, key: "late", to: null, count, title: "Pesanan terlambat dikirim" }]
+  }
+  const shown = items.filter((i) => i.count > 0).flatMap(({ kind, count }): Row[] => (kind === "late" ? late(count) : [{ key: kind, count, ...text[kind] }]))
   return (
     <ChartCard title="Perlu perhatian">
       {shown.length ? (
         <ul className="divide-y border-y">
-          {shown.map(({ kind, count }) => {
-            const t = text[kind]
-            return (
-              <li key={kind}>
-                <Link to={t.to} className="flex min-h-12.5 items-center gap-3 py-1.5 outline-none hover:bg-secondary focus-visible:ring-2 focus-visible:ring-ring">
-                  <ToneBadge tone={t.tone} className="min-w-8 justify-center tabular-nums">{number(count)}</ToneBadge>
-                  <span className="min-w-0 flex-1 text-[13.5px]"><span className="block font-medium">{t.title}</span><span className="block text-xs text-muted-foreground">{t.note}</span></span>
-                  <ChevronRightIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-                </Link>
-              </li>
-            )
+          {shown.map((t) => {
+            const inside = <>
+              <ToneBadge tone={t.tone} className="min-w-8 justify-center tabular-nums">{number(t.count)}</ToneBadge>
+              <span className="min-w-0 flex-1 text-[13.5px]"><span className="block font-medium">{t.title}</span><span className="block text-xs text-muted-foreground">{t.note}</span></span>
+              {t.to ? <ChevronRightIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" /> : null}
+            </>
+            const look = "flex min-h-12.5 items-center gap-3 py-1.5"
+            return <li key={t.key}>{t.to ? <Link to={t.to} className={cn(look, "outline-none hover:bg-secondary focus-visible:ring-2 focus-visible:ring-ring")}>{inside}</Link> : <div className={look}>{inside}</div>}</li>
           })}
         </ul>
       ) : <p className="flex items-center gap-2 text-[13px]"><CheckCircle2Icon aria-hidden className="size-4 text-ok" /> Tidak ada yang mendesak saat ini.</p>}
@@ -61,10 +72,11 @@ function perWeekday(days: OverviewReport["days"], known: (date: string) => boole
   })
 }
 
-/** Running total. Stops being known at the first unknown day, because a gap makes every later sum too low. */
+/** Running total from the first known day. It stops at a gap after that, because a gap makes every later sum too low. */
 function runningTotal(values: Array<number | null>): Array<number | null> {
+  const first = values.findIndex((v) => v !== null)
   let sum: number | null = 0
-  return values.map((v) => (sum = v === null || sum === null ? null : sum + v))
+  return values.map((v, i) => (i < first ? null : (sum = v === null || sum === null ? null : sum + v)))
 }
 
 const oneDecimal = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 1 })
@@ -139,6 +151,7 @@ function Overview({ data, query, half }: { data: OverviewReport; query: string; 
   const salesReport = useReport<SalesReport>("sales", query)
   const finance = useReport<FinanceReport>("finance", query)
   const operations = useReport<OperationsReport>("operations", query)
+  const costs = useApi<CostsData>("/api/costs").data
   const { sales, orders, average, profit, quality } = data
   const compared = sales.before !== null
   const course = running ? runningTotal : (values: Array<number | null>) => values
@@ -146,6 +159,11 @@ function Overview({ data, query, half }: { data: OverviewReport; query: string; 
     { key: "now", label: "Periode ini", slot: 1, values: course(data.days.map((d) => (isKnownDay(d.date, quality) ? d.sales : null))) },
     ...(compared ? [{ key: "before", label: "Periode sebelumnya", slot: 1 as const, muted: true, values: course(data.days.map((_, i) => data.previousDays[i]?.sales ?? null)) }] : []),
   ]
+  // The table shows what the chart draws, also for the running total.
+  const [now, old] = [series[0]!.values, series[1]?.values]
+  const orderCourse = course(data.days.map((d) => (isKnownDay(d.date, quality) ? d.orders : null)))
+  const cell = (value: number | null | undefined, format: (n: number) => string) => (value === null || value === undefined ? "Belum diketahui" : format(value))
+  const sinceKnown = running && quality.dataFrom !== null && quality.dataFrom > data.period.from ? `Dijumlahkan sejak ${dayLabelLong(quality.dataFrom)}, hari pertama yang datanya lengkap. ` : ""
   const weekdays = perWeekday(data.days, (date) => isKnownDay(date, quality))
   const parts = shopParts(data.shops, all)
   const cost = <Link to={tab("biaya")}>Isi di Biaya</Link>
@@ -170,25 +188,25 @@ function Overview({ data, query, half }: { data: OverviewReport; query: string; 
       <div className={cn("grid gap-5 *:min-w-0", !half && "lg:grid-cols-3")}>
         <ChartCard
           className={half ? undefined : "lg:col-span-2"} title={running ? "Omzet terkumpul" : "Omzet per hari"}
-          description={compared ? `Dibandingkan dengan ${dayLabelLong(data.previous.from)} sampai ${dayLabelLong(data.previous.to)}` : "Periode sebelumnya belum punya data lengkap, jadi belum dibandingkan."}
+          description={sinceKnown + (compared ? `Dibandingkan dengan ${dayLabelLong(data.previous.from)} sampai ${dayLabelLong(data.previous.to)}` : "Periode sebelumnya belum punya data lengkap, jadi belum dibandingkan.")}
           empty={sales.value === 0 && !sales.before ? "Belum ada penjualan di periode ini." : null}
           action={<Segments label="Cara menghitung omzet" value={running ? "total" : "day"} onChange={(v) => setRunning(v === "total")} options={[{ value: "day", label: "Per hari" }, { value: "total", label: "Terkumpul" }]} />}
           table={{
-            head: ["Tanggal", "Omzet", "Pesanan", ...(compared ? ["Tanggal sebelumnya", "Omzet sebelumnya"] : [])], numeric: [1, 2, 4],
+            head: ["Tanggal", running ? "Omzet terkumpul" : "Omzet", running ? "Pesanan terkumpul" : "Pesanan", ...(compared ? ["Tanggal sebelumnya", running ? "Terkumpul sebelumnya" : "Omzet sebelumnya"] : [])], numeric: [1, 2, 4],
             rows: data.days.map((d, i) => {
-              const old = data.previousDays[i]
-              const known = isKnownDay(d.date, quality)
-              return [dayLabelLong(d.date), known ? rupiah(d.sales) : "Belum diketahui", known ? number(d.orders) : "Belum diketahui", ...(compared ? [old ? dayLabelLong(old.date) : "-", old ? rupiah(old.sales) : "-"] : [])]
+              const day = data.previousDays[i]
+              return [dayLabelLong(d.date), cell(now[i], rupiah), cell(orderCourse[i], number), ...(compared ? [day ? dayLabelLong(day.date) : "-", day ? cell(old?.[i], rupiah) : "-"] : [])]
             }),
           }}
         >
           <LineChart label={running ? "Omzet terkumpul" : "Omzet per hari"} x={data.days.map((d) => d.date)} xLabel={dayLabel} series={series} format={rupiah} axis={rupiahShort} height={half ? 220 : 290} />
         </ChartCard>
-        <Why data={data} sales={salesReport.data} />
+        {/* Products of the period before never stand next to the new figures. */}
+        <Why data={data} sales={salesReport.isPlaceholderData ? undefined : salesReport.data} />
       </div>
       <div className={cn("grid gap-5 *:min-w-0", !half && "lg:grid-cols-2")}>
         <Part title="Porsi omzet per barang" query={salesReport}>{(d) => <ProductShare data={d} />}</Part>
-        <Part title="Ke mana omzet pergi" query={finance}>{(d) => <WhereMoneyGoes data={d} />}</Part>
+        <Part title="Ke mana omzet pergi" query={finance}>{(d) => <WhereMoneyGoes data={d} costs={costs} />}</Part>
         {data.shops.filter((s) => s.sales > 0).length > 1 ? (
           <ChartCard title="Omzet per toko" className={half ? undefined : "lg:col-span-2"} table={{ head: ["Toko", "Omzet", "Bagian", "Pesanan"], numeric: [1, 2, 3], rows: data.shops.map((s) => [all.label(s), rupiah(s.sales), percent(sales.value ? s.sales / sales.value : 0), number(s.orders)]) }}>
             <div className="max-w-2xl"><Donut label="Omzet per toko" parts={parts} format={rupiah} center={{ value: rupiahShort(sales.value), note: "total omzet" }} /></div>
@@ -204,7 +222,7 @@ function Overview({ data, query, half }: { data: OverviewReport; query: string; 
           ]} />
         </ChartCard>
         <Part title="Kirim tepat waktu" query={operations}>{(d) => <OnTime data={d} />}</Part>
-        <Attention items={data.attention} />
+        <Attention items={data.attention} shops={data.shops} all={all} />
       </div>
     </div>
   )

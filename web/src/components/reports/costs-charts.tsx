@@ -35,7 +35,7 @@ export function CostCharts({ data }: { data: CostsData }) {
         table={{ head: ["Kategori", "Jumlah"], numeric: [1], rows: parts.map((p) => [p.name, rupiah(p.value)]) }}>
         <Donut label="Biaya lain menurut kategori" parts={parts} format={rupiah} center={{ value: rupiahShort(total), note: "total biaya" }} />
       </ChartCard>
-      <ChartCard title="Biaya lain per bulan" description="Bulan ini belum selesai." empty={months.length > 1 ? null : "Muncul setelah ada catatan lebih dari satu bulan."}
+      <ChartCard title="Biaya lain per bulan" description="Bulan ini belum selesai." empty={months.length > 1 ? null : complete ? "Catatannya terlalu banyak untuk digambar per bulan di sini. Angka lengkapnya ada di laporan Keuangan." : "Muncul setelah ada catatan lebih dari satu bulan."}
         table={{ head: ["Bulan", ...used.map((c) => EXPENSE[c])], numeric: used.map((_, i) => i + 1), rows: months.map((m, i) => [monthName(m), ...series.map((s) => rupiah(s.values[i]!))]) }}>
         <ColumnChart label="Biaya lain per bulan" x={months} xLabel={monthName} series={series} format={rupiah} axis={rupiahShort} />
       </ChartCard>
