@@ -14,6 +14,6 @@ export function ChannelState({ channel, sellable, sendOn }: { channel: Channel; 
   if (channel.status === "unknown") return <ToneBadge tone="warn">Belum pasti</ToneBadge>
   const waiting = channel.status === "pending" || channel.status === "sending" ? <ChangeBadge status={channel.status} sendOn={sendOn} /> : null
   if (channel.stock === null) return waiting ?? <span className="text-muted-foreground">Belum bisa dibandingkan</span>
-  if (channel.stock === sellable) return waiting ?? <span className="text-[#145c34]">Sama</span>
+  if (channel.stock === sellable) return waiting ?? <span className="text-ok">Sama</span>
   return <><ToneBadge tone="warn">Berbeda</ToneBadge>{waiting}</>
 }

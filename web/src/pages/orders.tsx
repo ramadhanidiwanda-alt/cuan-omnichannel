@@ -1,19 +1,19 @@
 import { useEffect, useState } from "react"
-import { InfoIcon, ShoppingBagIcon, StoreIcon, XIcon } from "lucide-react"
+import { InfoIcon, ShoppingBagIcon, StoreIcon } from "lucide-react"
 import { Link, useMatch, useNavigate, useSearchParams } from "react-router"
 
 import { BulkPanel, JobPanel, type BulkJob } from "@/components/orders/bulk-panel"
 import { OrderList } from "@/components/orders/order-list"
 import { OrderPanel } from "@/components/orders/order-panel"
 import { OrdersNotAllowed } from "@/components/orders/orders-not-allowed"
-import { Pager, SearchBox, ShopPicker } from "@/components/shared/controls"
+import { Pager, SearchBox, Segments, ShopPicker } from "@/components/shared/controls"
 import { EmptyState, LoadError, LoadingRows, SyncButton, SyncProblem } from "@/components/shared/page"
 import { FilterTabs, PanelHint, PlainPage, Strip, Workspace } from "@/components/shared/workspace"
 import { Button } from "@/components/ui/button"
 import { useWide } from "@/hooks/use-wide"
 import { post, shopApi, type OrdersData, type OrderStatus, type Shop } from "@/lib/api"
 import { DUE, number, ORDER_STATUS, orderPath, PLATFORM, shopKey, shopName } from "@/lib/format"
-import { isRunning, useApi, useSession, useWrite } from "@/lib/queries"
+import { isRunning, useApi, useHome, useSession, useWrite } from "@/lib/queries"
 import { useOpenRow } from "@/lib/use-panel"
 import { ORDER_ROUTE, rememberShop, useSelectedShop } from "@/lib/use-shop"
 
@@ -47,6 +47,10 @@ function ShopOrders({ shop, shops, all, onShop }: { shop: Shop; shops: Shop[]; a
   const navigate = useNavigate()
   const wide = useWide()
   const sendOn = useSession().data?.sendOn ?? false
+  const home = useHome().data
+  // Zero is only true after one good load.
+  const mine = home?.shops.find((s) => shopKey(s) === shopKey(shop))
+  const ready = mine && (mine.ready > 0 || mine.orders.lastOkAt) ? mine : null
   const opened = useMatch(ORDER_ROUTE)?.params.orderId ?? null
   const tab = TABS.find((t) => t === params.get("status")) ?? DEFAULT_TAB
   const due = tab === DEFAULT_TAB ? DUE.find((d) => d.key === params.get("due")) : undefined
@@ -116,10 +120,10 @@ function ShopOrders({ shop, shops, all, onShop }: { shop: Shop; shops: Shop[]; a
 
   return (
     <Workspace
-      title={`Pesanan ${shopName(shop)}`}
-      description={`${PLATFORM[shop.platform]}${sendOn ? "" : ". Mode uji: pengiriman dan label baru hanya dicatat."}`}
+      title="Pesanan"
+      description={`${shopName(shop)}${ready ? `, ${number(ready.ready)} perlu dikirim${ready.due.late ? `, ${number(ready.due.late)} lewat batas` : ""}` : ""}${sendOn ? "" : ". Mode uji: pengiriman dan label baru hanya dicatat."}`}
       actions={<>
-        {shops.length > 1 ? <div className="md:hidden"><ShopPicker shops={shops} value={shop} onChange={onShop} /></div> : null}
+        <ShopPicker shops={shops} value={shop} onChange={onShop} late={new Map(home?.shops.map((s) => [shopKey(s), s.due.late]))} />
         <SyncButton sync={data?.sync ?? shop.orders} onSync={() => sync.mutate()} pending={sync.isPending} />
       </>}
       top={<>
@@ -132,8 +136,9 @@ function ShopOrders({ shop, shops, all, onShop }: { shop: Shop; shops: Shop[]; a
       </>}
       toolbar={<>
         <SearchBox key={tab} value={q} placeholder="Cari nomor, resi, atau barang" onSearch={(text) => show({ q: text }, true)} />
-        {due ? (
-          <Button variant="outline" className="border-[#b9c8f7] bg-[#e8edfd] text-[#1b41c0]" aria-label={`Hapus saringan tenggat ${due.label}`} onClick={() => show({ due: undefined })}>Tenggat: {due.label} <XIcon /></Button>
+        {tab === DEFAULT_TAB ? (
+          <Segments label="Tenggat kirim" value={due?.key ?? "all"} onChange={(key) => show({ due: key === "all" ? undefined : key })}
+            options={[{ value: "all", label: "Semua" }, ...DUE.map((d) => ({ value: d.key, label: d.label, count: ready?.due[d.key] }))]} />
         ) : null}
       </>}
       listLabel="Daftar pesanan"

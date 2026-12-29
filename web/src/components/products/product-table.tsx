@@ -53,7 +53,7 @@ export function ProductTable({ variants, sendOn, active, selected, onSelect, onO
               <TableCell className={cn(CELL, "hidden text-right tabular-nums @2xl:table-cell")}>{money(v.price)}{badge}</TableCell>
               <TableCell className={cn(CELL, "hidden text-right tabular-nums @xl:table-cell")}>{v.stock === null ? <span className="text-xs text-muted-foreground">Tidak diberikan</span> : number(v.stock)}</TableCell>
               <TableCell className={CELL}>
-                {v.masterSku ? <span className="font-mono text-[12.5px] break-all">{v.masterSku}</span> : <span className="text-[13px] font-medium text-[#7f4500]">Belum dipasangkan</span>}
+                {v.masterSku ? <span className="font-mono text-[12.5px] break-all">{v.masterSku}</span> : <span className="text-[13px] font-medium text-warn">Belum dipasangkan</span>}
               </TableCell>
             </TableRow>
           )

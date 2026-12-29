@@ -9,77 +9,51 @@ import { Strip } from "@/components/shared/workspace"
 import { Button } from "@/components/ui/button"
 import { Sheet, SheetClose, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet"
 import {
-  Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarHeader, SidebarMenu, SidebarMenuButton, SidebarMenuItem, SidebarMenuSub,
-  SidebarMenuSubButton, SidebarMenuSubItem, SidebarProvider,
+  Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarHeader, SidebarMenu, SidebarMenuButton, SidebarMenuItem, SidebarProvider,
 } from "@/components/ui/sidebar"
 import { useIsMobile } from "@/hooks/use-mobile"
 import { post, type Session } from "@/lib/api"
-import { number, shopKey, shopName, shortShopName } from "@/lib/format"
+import { number } from "@/lib/format"
 import { useHome } from "@/lib/queries"
-import { useSelectedShop } from "@/lib/use-shop"
 import { cn } from "@/lib/utils"
 
-interface NavItem { to: string; label: string; icon: LucideIcon; count?: number; tone?: string }
+interface NavItem { to: string; label: string; icon: LucideIcon; count?: number; tone?: string; /** Heading above the entry; entries without one come first. */ group?: string }
 
 function useNav(): NavItem[] {
   const home = useHome().data
   return [
     { to: "/", label: "Beranda", icon: HouseIcon },
-    { to: "/laporan", label: "Laporan", icon: ChartNoAxesCombinedIcon },
     { to: "/pesanan", label: "Pesanan", icon: ShoppingBagIcon, count: home?.shops.reduce((sum, s) => sum + s.ready, 0) },
+    { to: "/stok", label: "Stok", icon: BoxesIcon, count: home?.lowStock.count, tone: "bg-warn-soft text-warn" },
     { to: "/produk", label: "Produk", icon: PackageIcon, count: home?.unmapped },
-    { to: "/stok", label: "Stok", icon: BoxesIcon, count: home?.lowStock.count, tone: "bg-[#ffefd0] text-[#6b3a00]" },
-    { to: "/sinkronisasi", label: "Sinkronisasi", icon: ArrowLeftRightIcon, count: home ? home.queue.failed + home.queue.unknown : 0, tone: "bg-[#fce9e7] text-[#a8201a]" },
-    { to: "/toko", label: "Toko", icon: StoreIcon },
+    { to: "/laporan", label: "Laporan", icon: ChartNoAxesCombinedIcon, group: "Usaha" },
+    { to: "/sinkronisasi", label: "Sinkronisasi", icon: ArrowLeftRightIcon, count: home ? home.queue.failed + home.queue.unknown : 0, tone: "bg-bad-soft text-bad", group: "Usaha" },
+    { to: "/toko", label: "Toko", icon: StoreIcon, group: "Usaha" },
   ]
 }
 
 const isAt = (pathname: string, to: string) => (to === "/" ? pathname === "/" : pathname.startsWith(to))
 
-/** Orders stay per shop, so every shop is its own entry under Pesanan. */
-function ShopLinks() {
-  const { pathname } = useLocation()
-  const { shop } = useSelectedShop("orders")
-  const shops = useHome().data?.shops.filter((s) => s.caps.includes("orders")) ?? []
-  if (!shops.length) return null
-  return (
-    <SidebarMenuSub className="mr-0 pr-0" aria-label="Pesanan per toko">
-      {shops.map((s) => {
-        const active = pathname.startsWith("/pesanan") && shop !== null && shopKey(shop) === shopKey(s)
-        const known = s.ready > 0 || s.orders.lastOkAt !== null
-        return (
-          <SidebarMenuSubItem key={shopKey(s)}>
-            <SidebarMenuSubButton asChild isActive={active} className="h-8.5 text-[13px]">
-              <Link to={`/pesanan?toko=${encodeURIComponent(shopKey(s))}`} aria-current={active ? "page" : undefined}>
-                <span className="min-w-0 flex-1 truncate" title={shopName(s)}>{shortShopName(s, shops)}</span>
-                {s.due.late ? <span className="shrink-0 text-xs text-[#ffb4ab]">{number(s.due.late)} telat</span> : null}
-                <span className="min-w-4.5 shrink-0 text-right text-xs tabular-nums">{known ? number(s.ready) : "–"}</span>
-              </Link>
-            </SidebarMenuSubButton>
-          </SidebarMenuSubItem>
-        )
-      })}
-    </SidebarMenuSub>
-  )
-}
-
 function SideNav() {
   const { pathname } = useLocation()
-  return (
-    <SidebarMenu>
-      {useNav().map(({ to, label, icon: Icon, count, tone }) => (
-        <SidebarMenuItem key={to}>
-          <SidebarMenuButton asChild isActive={isAt(pathname, to)} className="h-9.5 gap-2.5 px-2.5">
-            <Link to={to} aria-current={isAt(pathname, to) ? "page" : undefined}>
-              <Icon /><span className="flex-1">{label}</span>
-              {count ? <span className={cn("text-xs tabular-nums", tone && "rounded-sm px-1.5 leading-4.5 font-semibold", tone)}>{number(count)}</span> : null}
-            </Link>
-          </SidebarMenuButton>
-          {to === "/pesanan" ? <ShopLinks /> : null}
-        </SidebarMenuItem>
-      ))}
-    </SidebarMenu>
-  )
+  const items = useNav()
+  return [undefined, "Usaha"].map((group) => (
+    <div key={group ?? ""} className="mb-4">
+      {group ? <p className="px-2.5 pt-1 pb-2 text-[13px] text-muted-foreground">{group}</p> : null}
+      <SidebarMenu className="gap-0.5">
+        {items.filter((i) => i.group === group).map(({ to, label, icon: Icon, count, tone }) => (
+          <SidebarMenuItem key={to}>
+            <SidebarMenuButton asChild isActive={isAt(pathname, to)} className="h-10 gap-3 rounded-lg px-2.5 text-[15px] font-medium [&_svg]:size-4.5">
+              <Link to={to} aria-current={isAt(pathname, to) ? "page" : undefined}>
+                <Icon /><span className="flex-1">{label}</span>
+                {count ? <span className={cn("text-[13px] tabular-nums", tone ? "rounded-md px-1.5 leading-5 font-semibold" : "font-normal text-muted-foreground", tone)}>{number(count)}</span> : null}
+              </Link>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+        ))}
+      </SidebarMenu>
+    </div>
+  ))
 }
 
 /** The phone has room for five entries: these four, and "Lainnya" for the rest. */
@@ -158,31 +132,27 @@ export function AppShell({ session }: { session: Session }) {
     }
   }
   return (
-    <SidebarProvider className="h-svh min-h-0 overflow-hidden [--sidebar-width:14.75rem]!">
-      <Sidebar collapsible="none" className="hidden shrink-0 md:flex">
-        <SidebarHeader className="px-5 pt-4 pb-2">
-          <span className="text-[15px] leading-5 font-semibold text-white">Omnichannel</span>
-          <span className="text-xs text-[#a3aec2]">lewat Cuan Insight</span>
-        </SidebarHeader>
-        <SidebarContent><SidebarGroup className="px-3"><nav aria-label="Menu utama"><SideNav /></nav></SidebarGroup></SidebarContent>
-        <SidebarFooter className="p-3">
-          {session.demo ? <p className="px-2.5 text-xs text-[#a3aec2]">Data contoh, bukan toko asli</p> : null}
-          <Link to="/sinkronisasi" className="flex items-start gap-2.5 rounded-lg border border-sidebar-border bg-[#151e31] px-3 py-2.5 text-white outline-none hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-sidebar-ring">
-            <span aria-hidden className={cn("mt-1.5 size-2 shrink-0 rounded-full", session.sendOn ? "bg-[#4fc983]" : "bg-[#f2b035]")} />
-            <span>
-              <span className="block text-[13px] leading-4.5 font-semibold">{session.sendOn ? "Kirim ke toko aktif" : "Mode uji"}</span>
-              <span className="block text-xs text-[#b9c2d4]">{session.sendOn ? (session.demo ? "Masuk ke toko contoh" : "Perubahan masuk ke toko asli") : "Perubahan hanya dicatat"}</span>
+    <SidebarProvider className="h-svh min-h-0 overflow-hidden [--sidebar-width:14.25rem]!">
+      <Sidebar collapsible="none" className="hidden shrink-0 border-r md:flex">
+        <SidebarHeader className="px-5.5 pt-6 pb-4"><span className="text-[17px] leading-6 font-semibold text-foreground">Omnichannel</span></SidebarHeader>
+        <SidebarContent><SidebarGroup className="px-3 py-0"><nav aria-label="Menu utama"><SideNav /></nav></SidebarGroup></SidebarContent>
+        <SidebarFooter className="gap-1 px-3 pb-4">
+          <Link to="/sinkronisasi" className="block rounded-lg border-t border-sidebar-border px-2.5 pt-3 pb-1 outline-none hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-sidebar-ring">
+            <span className="flex items-center gap-2 text-[13px] font-semibold text-foreground">
+              <span aria-hidden className={cn("size-2 shrink-0 rounded-full", session.sendOn ? "bg-ok" : "bg-[#e0892b]")} />{session.sendOn ? "Kirim ke toko aktif" : "Mode uji menyala"}
             </span>
+            <span className="mt-0.5 block text-[13px] text-muted-foreground">{session.sendOn ? (session.demo ? "Perubahan masuk ke toko contoh." : "Perubahan masuk ke toko asli.") : "Perubahan hanya dicatat, belum dikirim ke toko."}</span>
           </Link>
-          {session.authEnabled ? <SidebarMenu><SidebarMenuItem><SidebarMenuButton className="h-9.5 px-2.5" onClick={signOut}><LogOutIcon /><span>Keluar</span></SidebarMenuButton></SidebarMenuItem></SidebarMenu> : null}
+          {session.demo ? <p className="px-2.5 text-[13px] text-muted-foreground">Data contoh, bukan toko asli.</p> : null}
+          {session.authEnabled ? <Button variant="link" size="sm" className="w-fit px-2.5" onClick={signOut}>Keluar</Button> : null}
         </SidebarFooter>
       </Sidebar>
-      <div className="flex min-w-0 flex-1 flex-col bg-muted">
-        <div className="flex h-11 shrink-0 items-center gap-2 bg-sidebar px-4 text-white md:hidden">
+      <div className="flex min-w-0 flex-1 flex-col bg-background">
+        <div className="flex h-11 shrink-0 items-center gap-2 border-b bg-sidebar px-4 md:hidden">
           <span className="mr-auto text-sm font-semibold">Omnichannel</span>
-          {session.demo ? <span className="text-xs text-[#b9c2d4]">Data contoh</span> : null}
+          {session.demo ? <span className="text-xs text-muted-foreground">Data contoh</span> : null}
           <Link to="/sinkronisasi"><ToneBadge tone={session.sendOn ? "ok" : "warn"}>{session.sendOn ? "Kirim aktif" : "Mode uji"}</ToneBadge></Link>
-          {session.authEnabled ? <Button size="icon-sm" variant="ghost" aria-label="Keluar" className="-mr-2 hover:bg-sidebar-accent hover:text-white" onClick={signOut}><LogOutIcon /></Button> : null}
+          {session.authEnabled ? <Button size="icon-sm" variant="ghost" aria-label="Keluar" className="-mr-2" onClick={signOut}><LogOutIcon /></Button> : null}
         </div>
         {session.keyMissing ? (
           <Strip tone="bad" icon={TriangleAlertIcon}>

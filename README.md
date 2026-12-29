@@ -7,15 +7,16 @@
 
 **Bahasa Indonesia** · [English summary](#english-summary) · [Coba demo](#coba-dalam-satu-perintah) · [Sambungkan toko asli](#menyambungkan-toko-asli) · [Sponsor](#sponsor)
 
-![Beranda: pesanan yang harus dikirim, stok menipis, dan keadaan tiap toko](./docs/images/beranda.png)
+![Beranda: omzet, pesanan yang harus dikirim, dan uang yang belum cair untuk semua toko](./docs/images/beranda.png)
 
 ## Yang bisa dilakukan
 
+- **Semua toko dalam satu layar** di Beranda dan Laporan, atau pilih satu toko saja.
 - **Pesanan per toko**, diurutkan dari tenggat kirim terdekat, dengan pengaturan pengiriman dan label.
 - **Satu stok master** untuk semua toko, dengan stok cadangan supaya risiko menjual melebihi stok berkurang.
 - **Pemetaan SKU**: varian dengan SKU yang sama disarankan, Anda yang menyetujui.
 - **Kirim stok dan harga ke toko** lewat antrean yang mencatat hasil setiap perubahan.
-- **Laporan** omzet, biaya, perkiraan laba, stok, dan ketepatan kirim.
+- **Laporan bergrafik** untuk omzet, biaya, perkiraan laba, stok, dan ketepatan kirim, dengan tanggal yang bisa Anda atur sendiri.
 - **Mode uji** menyala sejak awal: tidak ada yang berubah di toko sebelum Anda mengizinkannya.
 
 | | Shopee | TikTok Shop | Scalev |
@@ -33,7 +34,7 @@ Semua gambar memakai data contoh dari mode demo.
 |---|---|
 | ![Daftar pesanan satu toko dengan tenggat dan cara kirim](./docs/images/pesanan.png) | ![Stok master dibandingkan dengan stok di tiap toko](./docs/images/stok.png) |
 | **Laporan** | **Produk** |
-| ![Ringkasan omzet, pesanan, dan perkiraan laba](./docs/images/laporan.png) | ![Produk toko dan pasangannya ke SKU stok](./docs/images/produk.png) |
+| ![Ringkasan omzet dengan grafik per hari dan penyebab naik turunnya](./docs/images/laporan.png) | ![Produk toko dan pasangannya ke SKU stok](./docs/images/produk.png) |
 
 ## Coba dalam satu perintah
 
@@ -107,7 +108,9 @@ Tanpa Docker: hentikan aplikasi, lalu `npm run restore -- omnichannel-2026-12-24
 
 ## Laporan
 
-Menu **Laporan** menampilkan ringkasan usaha, penjualan, keuangan, stok, dan operasional, per toko atau untuk beberapa toko sekaligus. Data Shopee selalu ditampilkan terpisah dari platform lain, sesuai ketentuan Shopee. Di laporan stok, jumlah stoknya tetap satu, tetapi angka terjual dan perkiraan habis dihitung terpisah untuk Shopee dan untuk platform lain. Setiap grafik bisa dilihat sebagai tabel.
+Menu **Laporan** menampilkan ringkasan usaha, penjualan, keuangan, stok, dan operasional, per toko atau untuk **Semua toko**. Pilih 7, 30, atau 90 hari, bulan ini, bulan lalu, atau isi sendiri tanggal awal dan akhirnya (paling lama 366 hari). Angkanya dibandingkan dengan periode sebelumnya yang sama panjang.
+
+Data Shopee tidak digabung dengan platform lain, sesuai ketentuan Shopee. Di **Semua toko**, Shopee dan platform lain masing-masing punya bagian dan total sendiri; toko di luar Shopee dijumlahkan. Kalau hanya satu sisi yang tersambung, semuanya jadi satu total. Di laporan stok, jumlah stoknya tetap satu, tetapi angka terjual dan perkiraan habis dihitung terpisah untuk Shopee dan untuk platform lain. Setiap grafik bisa dilihat sebagai tabel.
 
 - **Omzet** = harga barang × jumlah, dari pesanan yang dibuat pada periode itu, tanpa pesanan batal dan belum dibayar. Untuk Scalev, pesanan draf, belum dikonfirmasi, dan kembali ke pengirim (RTS) juga tidak dihitung. Hari dihitung dalam WIB.
 - **Riwayat 90 hari** dimuat bertahap setelah toko tersambung, tanpa mengubah stok. Selama belum selesai, halaman laporan menyebutkannya.

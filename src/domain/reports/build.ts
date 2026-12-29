@@ -306,19 +306,33 @@ export function salesReport(ctx: Ctx, scope: Scope): SalesReport {
   }
   for (const shop of shopDays) shop.sales = shop.sales.map(money);
   const products = productSales(facts, scope, previousKnown(b, facts, scope));
+  const top = products.slice(0, MAX_PRODUCTS);
   return {
     ...b, days: dayPoints(facts, scope.range), shopDays, shops: shopShares(scope, facts),
-    products: products.slice(0, MAX_PRODUCTS), productCount: products.length, hours, payment,
+    products: withDays(facts, scope, top), productCount: products.length, hours, payment,
   };
 }
 
 /** Paired items by master SKU. Others by the shop's SKU text, and without that by name. */
-function productSales(facts: Facts, scope: Scope, known: boolean): ProductSale[] {
-  const keyOf = (line: LineFact) => (line.skuId !== null ? `m${line.skuId}` : line.sku !== null ? `s${line.sku}` : `n${line.name}`);
-  const rows = new Map<string, ProductSale & { seen: Set<number> }>();
+const productKey = (p: Pick<LineFact, 'skuId' | 'sku' | 'name'>): string =>
+  (p.skuId !== null ? `m${p.skuId}` : p.sku !== null ? `s${p.sku}` : `n${p.name}`);
+
+/** Adds the sales per day, only for the products that are sent: a year of days for every product would be a large answer. */
+function withDays(facts: Facts, scope: Scope, products: Array<Omit<ProductSale, 'daily'>>): ProductSale[] {
+  const daily = new Map(products.map((p) => [productKey(p), eachDay(scope.range, () => 0)]));
+  for (const line of facts.lines) {
+    if (line.sales === null || !inRange(line.order.day, scope.range)) continue;
+    const days = daily.get(productKey(line));
+    if (days) days[line.order.day - scope.range.from]! += line.sales;
+  }
+  return products.map((p) => ({ ...p, daily: daily.get(productKey(p))!.map(money) }));
+}
+
+function productSales(facts: Facts, scope: Scope, known: boolean): Array<Omit<ProductSale, 'daily'>> {
+  const rows = new Map<string, Omit<ProductSale, 'daily'> & { seen: Set<number> }>();
   const before = new Map<string, number>();
   for (const line of facts.lines) {
-    const key = keyOf(line);
+    const key = productKey(line);
     if (!inRange(line.order.day, scope.range)) {
       before.set(key, (before.get(key) ?? 0) + (line.sales ?? 0));
       continue;
@@ -465,7 +479,7 @@ export function operationsReport(ctx: Ctx, scope: Scope): OperationsReport {
   const filter = shopFilter('x', scope.shops);
 
   const status: OperationsReport['status'] = {};
-  const days = eachDay(range, (day) => ({ date: dayText(day), orders: 0, cancelled: 0, shipped: 0 }));
+  const days = eachDay(range, (day) => ({ date: dayText(day), orders: 0, cancelled: 0, shipped: 0, onTime: 0, late: 0 }));
   const carriers = new Map<string | null, number>();
   for (const order of facts.orders) {
     if (!inRange(order.day, range)) continue;
@@ -494,8 +508,11 @@ export function operationsReport(ctx: Ctx, scope: Scope): OperationsReport {
     if (!order || order.status === 'cancelled' || order.status === 'unpaid') continue;
     const current = inRange(order.day, range);
     if (current && row.ship_by !== null) {
-      if (row.shipped !== null) onTime[row.shipped <= row.ship_by ? 'onTime' : 'late']++;
-      else if (order.status === 'shipped' || order.status === 'completed') onTime.unknown++;
+      if (row.shipped !== null) {
+        const result = row.shipped <= row.ship_by ? 'onTime' : 'late';
+        onTime[result]++;
+        days[order.day - range.from]![result]++;
+      } else if (order.status === 'shipped' || order.status === 'completed') onTime.unknown++;
     }
     if (row.shipped !== null && row.start !== null && row.shipped >= row.start) (current ? hours : hoursBefore).push((row.shipped - row.start) / 3600);
   }

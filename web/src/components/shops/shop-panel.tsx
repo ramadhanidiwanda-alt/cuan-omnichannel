@@ -33,7 +33,7 @@ export function ShopPanel({ shop, demo }: { shop: Shop; demo: boolean }) {
           {(Object.keys(CAPABILITY) as Capability[]).map((c) => (
             <li key={c} className="flex items-center justify-between gap-3 px-3.5 py-2">
               <span>{CAPABILITY[c]}</span>
-              <span className={has(c) ? "text-[13px] font-medium text-[#145c34]" : "text-[13px] text-muted-foreground"}>{has(c) ? "Tersedia" : c === "webhooks" ? "Dimuat berkala" : c === "orders" ? "Perlu izin" : "Tidak tersedia"}</span>
+              <span className={has(c) ? "text-[13px] font-medium text-ok" : "text-[13px] text-muted-foreground"}>{has(c) ? "Tersedia" : c === "webhooks" ? "Dimuat berkala" : c === "orders" ? "Perlu izin" : "Tidak tersedia"}</span>
             </li>
           ))}
         </ul>
@@ -59,7 +59,7 @@ function Load({ shop, what, label, sync }: { shop: Shop; what: "orders" | "produ
         </div>
         <Button size="sm" variant="outline" disabled={running} aria-label={`Muat ulang ${label.toLowerCase()}`} onClick={() => write.mutate()}>{running ? <Spinner /> : <RefreshCwIcon />} Muat ulang</Button>
       </div>
-      {sync.error ? <p role="alert" className="rounded-md bg-[#fce9e7] px-3 py-2 text-[13px] text-[#7d1510]"><strong className="font-semibold">Gagal dimuat.</strong> {sync.error.message}</p> : null}
+      {sync.error ? <p role="alert" className="rounded-md bg-bad-soft px-3 py-2 text-[13px] text-bad"><strong className="font-semibold">Gagal dimuat.</strong> {sync.error.message}</p> : null}
     </div>
   )
 }

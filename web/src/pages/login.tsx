@@ -26,30 +26,23 @@ export function LoginPage() {
     }
   }
   return (
-    <main className="flex min-h-svh bg-muted">
-      <section className="hidden flex-1 flex-col justify-between bg-sidebar p-12 text-white lg:flex">
-        <p className="font-semibold">Omnichannel</p>
-        <p className="max-w-md text-3xl leading-tight font-medium tracking-tight">Pesanan, stok, dan pengiriman semua toko, dari satu meja kerja.</p>
-        <p className="text-[13px] text-[#b9c2d4]">lewat Cuan Insight</p>
-      </section>
-      <section className="flex flex-1 items-center justify-center p-6">
-        <div className="w-full max-w-85 space-y-5">
-          <div>
-            <h1 className="text-2xl font-semibold tracking-tight">Masuk</h1>
-            <p className="mt-1 text-sm text-muted-foreground">Pakai kata sandi yang diatur di server.</p>
-          </div>
-          <form onSubmit={submit}>
-            <FieldGroup>
-              <Field data-invalid={error ? true : undefined}>
-                <FieldLabel htmlFor="password">Kata sandi</FieldLabel>
-                <Input id="password" name="password" type="password" autoComplete="current-password" required autoFocus aria-invalid={error ? true : undefined} />
-                {error ? <FieldError>{error}</FieldError> : null}
-              </Field>
-              <Button type="submit" size="lg" disabled={pending}>{pending ? <Spinner /> : null} Masuk</Button>
-            </FieldGroup>
-          </form>
+    <main className="flex min-h-svh items-center justify-center bg-sidebar p-6">
+      <div className="w-full max-w-100 space-y-6 rounded-xl border bg-background p-8">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight">Omnichannel</h1>
+          <p className="mt-1 text-sm text-muted-foreground">Masuk dengan kata sandi yang diatur di server.</p>
         </div>
-      </section>
+        <form onSubmit={submit}>
+          <FieldGroup>
+            <Field data-invalid={error ? true : undefined}>
+              <FieldLabel htmlFor="password">Kata sandi</FieldLabel>
+              <Input id="password" name="password" type="password" autoComplete="current-password" required autoFocus aria-invalid={error ? true : undefined} />
+              {error ? <FieldError>{error}</FieldError> : null}
+            </Field>
+            <Button type="submit" size="lg" disabled={pending}>{pending ? <Spinner /> : null} Masuk</Button>
+          </FieldGroup>
+        </form>
+      </div>
     </main>
   )
 }

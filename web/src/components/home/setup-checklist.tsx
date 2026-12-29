@@ -1,6 +1,7 @@
 import { CircleCheckIcon, CircleIcon } from "lucide-react"
 import { Link } from "react-router"
 
+import { HomeCard } from "@/components/home/home-card"
 import type { HomeData } from "@/lib/api"
 import { cn } from "@/lib/utils"
 
@@ -16,25 +17,21 @@ export function SetupChecklist({ data, sendOn }: { data: HomeData; sendOn: boole
   const done = steps.filter((s) => s.done).length
   if (done === steps.length) return null
   return (
-    <section className="space-y-2.5">
-      <div className="flex items-baseline justify-between gap-2">
-        <h2 className="text-[15px] font-semibold">Persiapan awal</h2>
-        <span className="text-xs text-muted-foreground">{done} dari {steps.length} selesai</span>
-      </div>
-      <div aria-hidden className="flex gap-1">
-        {steps.map((step, i) => <span key={step.label} className={cn("h-1 flex-1 rounded-full", i < done ? "bg-[#1f7a48]" : "bg-border")} />)}
+    <HomeCard title="Persiapan awal" note={`${done} dari ${steps.length} selesai`}>
+      <div aria-hidden className="mb-2 flex gap-1">
+        {steps.map((step, i) => <span key={step.label} className={cn("h-1 flex-1 rounded-full", i < done ? "bg-ok" : "bg-border")} />)}
       </div>
       <ol>
         {steps.map((step) => (
           <li key={step.label}>
-            <Link to={step.to} className={cn("flex min-h-8 items-center gap-2 text-[13.5px] font-medium hover:underline max-md:min-h-11", step.done && "text-muted-foreground")}>
-              {step.done ? <CircleCheckIcon className="size-4 shrink-0 text-[#1f7a48]" aria-label="Selesai" />
+            <Link to={step.to} className={cn("flex min-h-8 items-center gap-2 text-sm font-medium hover:underline max-md:min-h-11", step.done && "text-muted-foreground")}>
+              {step.done ? <CircleCheckIcon className="size-4 shrink-0 text-ok" aria-label="Selesai" />
                 : <CircleIcon className="size-4 shrink-0 text-muted-foreground" aria-label="Belum" />}
               {step.label}
             </Link>
           </li>
         ))}
       </ol>
-    </section>
+    </HomeCard>
   )
 }

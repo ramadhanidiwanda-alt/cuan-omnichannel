@@ -16,7 +16,7 @@ export function ShopTable({ shops, readyOf, active, onOpen }: {
     <Table className="table-fixed text-[13.5px]">
       <TableHeader>
         <TableRow>
-          <TableHead className={cn(HEAD, "pl-4 md:pl-5")}>Toko</TableHead>
+          <TableHead className={cn(HEAD, "pl-4")}>Toko</TableHead>
           <TableHead className={cn(HEAD, "hidden w-28 text-right @xl:table-cell")}>Perlu dikirim</TableHead>
           <TableHead className={cn(HEAD, "hidden w-20 text-right @3xl:table-cell")}>Varian</TableHead>
           <TableHead className={cn(HEAD, "hidden w-48 pl-6 @3xl:table-cell")}>Terakhir dimuat</TableHead>
@@ -29,7 +29,7 @@ export function ShopTable({ shops, readyOf, active, onOpen }: {
           const ready = readyOf(shop)
           return (
             <TableRow key={key} className={rowClass(key === active)}>
-              <TableCell className={cn(CELL, "pl-4 md:pl-5")}>
+              <TableCell className={cn(CELL, "pl-4")}>
                 <button type="button" aria-current={key === active ? "true" : undefined} className={cn(ROW_HIT, "break-words")} onClick={() => onOpen(key)}>{shopName(shop)}</button>
                 <span className="block text-xs text-muted-foreground">{PLATFORM[shop.platform]} · <span className="font-mono break-all">{shop.shopId}</span></span>
               </TableCell>

@@ -2,7 +2,7 @@ import { useCallback, useState } from "react"
 import { BoxesIcon } from "lucide-react"
 import { Link } from "react-router"
 
-import { BarList, ChartCard, StatTile } from "@/components/charts"
+import { BarList, ChartCard, Donut, StatTile, type Slot } from "@/components/charts"
 import { QualityNote, ReportState, TileGrid, useTabLink } from "@/components/reports/parts"
 import { ToneBadge, type Tone } from "@/components/shared/badges"
 import { Pager, SearchBox } from "@/components/shared/controls"
@@ -24,8 +24,11 @@ const GROUP: Record<Group, { label: string; tone: Tone }> = {
 const PART = {
   shopee: { from: "semua toko Shopee", at: "di Shopee" }, other: { from: "semua toko selain Shopee", at: "di luar Shopee" },
 } as const
+const GROUP_SLOT: Record<Group, Slot> = { out: "bad", soon: 2, ok: 1, idle: "rest" }
 const GROUPS = Object.keys(GROUP) as Group[]
 const PAGE = 50
+/** Bars of more days than this would only make the short ones hard to see. */
+const LONG = 60
 /** Restock advice aims at this many days of sales. */
 const TARGET = 30
 
@@ -38,12 +41,13 @@ export function StockTab({ query }: { query: string }) {
 function Stock({ data, oneShop }: { data: StockReport; oneShop: boolean }) {
   const link = useTabLink()
   const valued = data.skus.filter((s) => s.value !== null && s.value > 0).sort((a, b) => b.value! - a.value!)
+  const running = data.skus.filter((s) => s.daysLeft !== null).sort((a, b) => a.daysLeft! - b.daysLeft!).slice(0, 8)
   const valueKnown = valued.length > 0 || data.skusWithoutCost === 0
   if (data.skus.length === 0) {
-    return <div className="rounded-lg border bg-background"><EmptyState icon={BoxesIcon} title="Belum ada SKU">Tambah SKU di halaman Stok supaya laporannya terisi.</EmptyState></div>
+    return <div className="rounded-xl border bg-background"><EmptyState icon={BoxesIcon} title="Belum ada SKU">Tambah SKU di halaman Stok supaya laporannya terisi.</EmptyState></div>
   }
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       {data.part || oneShop ? (
         <div className="overflow-hidden rounded-lg border *:border-b-0">
           <Strip tone="neutral">
@@ -61,12 +65,18 @@ function Stock({ data, oneShop }: { data: StockReport; oneShop: boolean }) {
         <StatTile label="Akan habis" value={`${number(data.groups.soon)} SKU`} note="perkiraan 14 hari atau kurang" />
         <StatTile label="Tidak bergerak" value={`${number(data.groups.idle)} SKU`} note={`tidak terjual ${data.part ? `${PART[data.part].at} ` : ""}dalam ${number(data.period.days)} hari`} />
       </TileGrid>
-      <div className="grid gap-4 lg:grid-cols-2 *:min-w-0">
+      <div className="grid gap-5 lg:grid-cols-2 *:min-w-0">
         <ChartCard title="Keadaan stok" description="Jumlah SKU di tiap kelompok."
           table={{ head: ["Kelompok", "SKU"], numeric: [1], rows: GROUPS.map((g) => [GROUP[g].label, number(data.groups[g])]) }}>
-          <BarList label="Jumlah SKU per kelompok" format={number} rows={GROUPS.map((g) => ({ key: g, name: GROUP[g].label, value: data.groups[g] }))} />
+          <Donut label="Jumlah SKU per kelompok" format={number} parts={GROUPS.map((g) => ({ key: g, name: GROUP[g].label, value: data.groups[g], slot: GROUP_SLOT[g] }))} center={{ value: number(data.skus.length), note: "SKU" }} />
         </ChartCard>
-        <ChartCard title="Modal tertanam terbesar" description="SKU dengan nilai stok tertinggi. Stok dikali modal."
+        <ChartCard title="Kapan stok habis" description={`Sisa hari kalau lakunya sama seperti periode ini${data.part ? `, dari penjualan ${PART[data.part].at}` : ""}.`}
+          empty={running.length ? null : "Belum ada SKU yang terjual di periode ini, jadi belum bisa diperkirakan."}
+          table={{ head: ["SKU", "Sisa hari"], numeric: [1], rows: running.map((s) => [s.sku, s.sellable === 0 ? "Habis" : number(Math.floor(s.daysLeft!))]) }}>
+          <BarList label="Sisa hari stok per SKU" format={number}
+            rows={running.map((s) => ({ key: String(s.id), name: s.name, title: s.sku, value: Math.min(s.daysLeft!, LONG), slot: s.sellable === 0 || s.daysLeft! <= 7 ? "bad" : GROUP_SLOT[s.group], text: s.sellable === 0 ? "Habis" : s.daysLeft! < 1 ? "< 1 hari" : s.daysLeft! > LONG ? `> ${LONG} hari` : `${number(Math.floor(s.daysLeft!))} hari` }))} />
+        </ChartCard>
+        <ChartCard className="lg:col-span-2" title="Modal tertanam terbesar" description="SKU dengan nilai stok tertinggi. Stok dikali modal."
           empty={valued.length ? null : "Belum diketahui. Isi modal per SKU di halaman Biaya."}
           table={{ head: ["SKU", "Nilai stok"], numeric: [1], rows: valued.slice(0, 8).map((s) => [s.sku, rupiah(s.value!)]) }}>
           <BarList label="Nilai stok per SKU" format={rupiahShort}
@@ -91,7 +101,7 @@ function StockList({ data }: { data: StockReport }) {
   const rows = data.skus.filter((s) => (group === "all" || s.group === group) && `${s.sku} ${s.name}`.toLowerCase().includes(needle)).sort(bySoonest)
   const current = Math.min(page, Math.max(1, Math.ceil(rows.length / PAGE)))
   return (
-    <section aria-label="Perkiraan stok per SKU" className="@container min-w-0 overflow-hidden rounded-lg border bg-background">
+    <section aria-label="Perkiraan stok per SKU" className="@container min-w-0 overflow-hidden rounded-xl border bg-background">
       <div className="border-b px-4 py-3">
         <h2 className="font-semibold">Perkiraan stok per SKU</h2>
         <p className="mt-0.5 text-[13px] text-muted-foreground">Dihitung dari rata-rata penjualan {number(data.period.days)} hari di periode ini. Penjualan bisa berubah, jadi ini perkiraan.</p>
@@ -133,7 +143,7 @@ function StockList({ data }: { data: StockReport }) {
           </TableBody>
         </Table>
       )}
-      <Pager page={current} pageSize={PAGE} total={rows.length} onPage={setPage} />
+      <Pager inCard page={current} pageSize={PAGE} total={rows.length} onPage={setPage} />
     </section>
   )
 }

@@ -27,7 +27,7 @@ export function Waterfall({ label, steps, format }: WaterfallProps) {
             <span aria-hidden className="relative col-span-2 h-3 @md:col-span-1 @md:h-5">
               <span style={{ left: at(0) }} className="absolute -inset-y-1 w-px bg-input" />
               <span
-                style={{ left: at(Math.min(b.from, b.to)), width: `${(Math.abs(b.to - b.from) / range) * 100}%`, background: slotColor(b.kind === "total" ? 1 : b.value < 0 ? 2 : 3) }}
+                style={{ left: at(Math.min(b.from, b.to)), width: `${(Math.abs(b.to - b.from) / range) * 100}%`, background: slotColor(b.kind === "total" ? 1 : b.value < 0 ? "rest" : 3) }}
                 className={cn("absolute inset-y-0", b.value !== 0 && "min-w-0.5", b.to < b.from ? "rounded-l-[4px]" : "rounded-r-[4px]")}
               />
               {i < bars.length - 1 ? <span style={{ left: at(b.to) }} className="absolute top-full hidden h-2.5 w-px bg-input @md:block" /> : null}

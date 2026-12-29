@@ -22,7 +22,7 @@ export function StockHistory({ skuId, shopLabel }: { skuId: number; shopLabel: S
   return (
     <PanelSection title="Riwayat stok">
       {error ? (
-        <div role="alert" className="flex items-center justify-between gap-3 rounded-lg bg-[#fce9e7] px-3.5 py-2.5 text-[13px] text-[#7d1510]">
+        <div role="alert" className="flex items-center justify-between gap-3 rounded-lg bg-bad-soft px-3.5 py-2.5 text-[13px] text-bad">
           Riwayat belum bisa dimuat.
           <Button type="button" size="sm" variant="outline" className="text-foreground" onClick={() => void refetch()}>Coba lagi</Button>
         </div>
@@ -39,7 +39,7 @@ export function StockHistory({ skuId, shopLabel }: { skuId: number; shopLabel: S
                   <p className="text-xs text-muted-foreground">{time(e.at)}</p>
                 </div>
                 <div className="shrink-0 text-right tabular-nums">
-                  <p className={cn("font-semibold", e.change > 0 && "text-[#145c34]", e.change < 0 && "text-[#7d1510]")}>{e.change > 0 ? "+" : e.change < 0 ? "−" : ""}{number(Math.abs(e.change))}</p>
+                  <p className={cn("font-semibold", e.change > 0 && "text-ok", e.change < 0 && "text-bad")}>{e.change > 0 ? "+" : e.change < 0 ? "−" : ""}{number(Math.abs(e.change))}</p>
                   {e.after === null ? null : <p className="text-xs text-muted-foreground">stok {number(e.after)}</p>}
                 </div>
               </li>

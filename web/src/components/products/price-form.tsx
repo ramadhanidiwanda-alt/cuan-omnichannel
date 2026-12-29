@@ -19,8 +19,8 @@ export function PriceForm({ shop, variant, sendOn }: { shop: ShopRef; variant: V
   const valid = /^\d{1,12}$/.test(price) && Number(price) > 0
   if (variant.priceChange?.status === "unknown") {
     return (
-      <Alert className="border-0 bg-[#ffefd0]">
-        <AlertDescription className="text-[#5a3000]">Perubahan harga sebelumnya belum pasti. <Link to="/sinkronisasi?tab=perlu-dicek">Periksa dulu di Sinkronisasi</Link>.</AlertDescription>
+      <Alert className="border-0 bg-warn-soft">
+        <AlertDescription className="text-warn">Perubahan harga sebelumnya belum pasti. <Link to="/sinkronisasi?tab=perlu-dicek">Periksa dulu di Sinkronisasi</Link>.</AlertDescription>
       </Alert>
     )
   }

@@ -5,11 +5,11 @@ import { cn } from "@/lib/utils"
 
 export type Tone = "neutral" | "info" | "ok" | "warn" | "bad"
 const TONE: Record<Tone, string> = {
-  neutral: "bg-secondary text-[#3e475a]",
-  info: "bg-[#e8edfd] text-[#1b41c0]",
-  ok: "bg-[#e1f3e8] text-[#145c34]",
-  warn: "bg-[#ffefd0] text-[#6b3a00]",
-  bad: "bg-[#fce9e7] text-[#a8201a]",
+  neutral: "bg-secondary text-soft-foreground",
+  info: "bg-info-soft text-info",
+  ok: "bg-ok-soft text-ok",
+  warn: "bg-warn-soft text-warn",
+  bad: "bg-bad-soft text-bad",
 }
 
 export function ToneBadge({ tone, className, ...props }: { tone: Tone } & React.ComponentProps<"span">) {

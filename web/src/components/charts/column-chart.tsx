@@ -27,6 +27,25 @@ export function ColumnChart(props: ColumnChartProps) {
     })
     return { up, down, parts, known: bars.some((s) => typeof s.values[i] === "number") }
   })
+  if (props.grouped) {
+    const all = series.flatMap((s) => s.values.filter((v): v is number => v !== null))
+    return (
+      <XYFrame {...props} columns extent={all}>
+        {({ cx, y, band }) => {
+          const room = Math.min(band * 0.76, bars.length * 18)
+          const width = Math.max(1, room / bars.length - 1)
+          return x.map((_, i) => (
+            <g key={i}>
+              {bars.map((s, at) => {
+                const v = s.values[i]
+                return typeof v === "number" && v !== 0 ? <path key={s.key} d={column(cx(i) - room / 2 + at * (room / bars.length), y(0), y(v), width, true)} fill={seriesColor(s)} /> : null
+              })}
+            </g>
+          ))
+        }}
+      </XYFrame>
+    )
+  }
   const extent = [...stacks.flatMap((s) => [s.up, s.down]), ...lines.flatMap((s) => s.values.filter((v): v is number => v !== null))]
   return (
     <XYFrame {...props} columns extent={extent} total={bars.length > 1 ? (i) => (stacks[i]!.known ? stacks[i]!.up + stacks[i]!.down : null) : undefined}>

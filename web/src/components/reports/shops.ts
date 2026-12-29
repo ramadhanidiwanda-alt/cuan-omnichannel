@@ -20,7 +20,7 @@ const REST = { key: "rest", name: "Toko lainnya" }
 export function shopParts(shares: ShopShare[], all: KnownShops): DonutProps["parts"] {
   const own = shares.filter((s) => !all.folded(s)).map((s) => ({ key: shopKey(s), name: all.label(s), value: s.sales, slot: all.slot(s) }))
   const rest = shares.filter((s) => all.folded(s))
-  return [...own.sort((a, b) => a.slot - b.slot), ...(rest.length ? [{ ...REST, value: rest.reduce((sum, s) => sum + s.sales, 0), slot: 5 as const }] : [])]
+  return [...own.sort((a, b) => Number(a.slot) - Number(b.slot)), ...(rest.length ? [{ ...REST, value: rest.reduce((sum, s) => sum + s.sales, 0), slot: 5 as const }] : [])]
 }
 
 /** The same folding for a series per shop. */
@@ -28,5 +28,5 @@ export function shopSeries(rows: Array<NamedShop & { values: Array<number | null
   const own = rows.filter((s) => !all.folded(s)).map((s): Series => ({ key: shopKey(s), label: all.label(s), slot: all.slot(s), values: s.values }))
   const rest = rows.filter((s) => all.folded(s))
   const add = (i: number) => (rest.every((s) => s.values[i] === null) ? null : rest.reduce((sum, s) => sum + (s.values[i] ?? 0), 0))
-  return [...own.sort((a, b) => a.slot - b.slot), ...(rest.length ? [{ key: REST.key, label: REST.name, slot: 5 as const, values: rest[0]!.values.map((_, i) => add(i)) }] : [])]
+  return [...own.sort((a, b) => Number(a.slot) - Number(b.slot)), ...(rest.length ? [{ key: REST.key, label: REST.name, slot: 5 as const, values: rest[0]!.values.map((_, i) => add(i)) }] : [])]
 }

@@ -97,7 +97,7 @@ function Detail({ shop, data, top }: { shop: Shop; data: OrderDetail; top: React
                 <div className="min-w-0 flex-1">
                   <p className="font-medium break-words">{line.name}</p>
                   <p className="text-xs break-words text-muted-foreground">{line.sku ? <>SKU toko <span className="font-mono">{line.sku}</span></> : "Tanpa SKU di toko"}</p>
-                  <p className={cn("text-xs", line.masterSku ? "text-muted-foreground" : "text-[#7f4500]")}>{line.effect}</p>
+                  <p className={cn("text-xs", line.masterSku ? "text-muted-foreground" : "text-warn")}>{line.effect}</p>
                   {line.masterSku ? null : <Link to={`/produk?${new URLSearchParams({ toko: `${shop.platform}:${shop.shopId}`, belum: "1", ...(line.sku ? { q: line.sku } : {}) })}`} className="text-[13px] font-medium text-primary hover:underline">Pasangkan</Link>}
                 </div>
               </li>
@@ -133,7 +133,7 @@ function Detail({ shop, data, top }: { shop: Shop; data: OrderDetail; top: React
 function OpenShipment({ change, sendOn }: { change: Change; sendOn: boolean }) {
   const unknown = change.status === "unknown"
   return (
-    <Alert className={cn("border-0", unknown ? "bg-[#ffefd0] text-[#5a3000]" : "bg-secondary")}>
+    <Alert className={cn("border-0", unknown ? "bg-warn-soft text-warn" : "bg-secondary")}>
       <AlertTriangleIcon />
       <AlertTitle>{unknown ? "Hasil pengiriman sebelumnya belum pasti" : sendOn ? "Pengiriman sebelumnya belum selesai" : "Pengiriman sudah dicatat, belum dikirim ke toko"}</AlertTitle>
       <AlertDescription className="text-inherit">

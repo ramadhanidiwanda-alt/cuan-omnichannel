@@ -12,7 +12,7 @@ function Numbers({ table, label }: { table: TableView; label: string }) {
     <div role="region" aria-label={label} tabIndex={0} className="max-h-96 overflow-auto rounded-md border outline-none focus-visible:ring-2 focus-visible:ring-ring [&_[data-slot=table-container]]:overflow-visible">
       <Table className="text-[13px]">
         <TableHeader>
-          <TableRow>{table.head.map((h, i) => <TableHead key={i} scope="col" className={cn("sticky top-0 h-9 bg-muted text-xs text-muted-foreground", side(i))}>{h}</TableHead>)}</TableRow>
+          <TableRow>{table.head.map((h, i) => <TableHead key={i} scope="col" className={cn("sticky top-0 h-9 bg-muted text-[13px] text-muted-foreground", side(i))}>{h}</TableHead>)}</TableRow>
         </TableHeader>
         <TableBody>
           {table.rows.map((row, r) => <TableRow key={r}>{row.map((c, i) => <TableCell key={i} className={cn("max-w-72", side(i) ?? "min-w-24 break-words whitespace-normal")}>{c}</TableCell>)}</TableRow>)}
@@ -27,10 +27,10 @@ export function ChartCard({ title, description, table, empty, action, className,
   const [asTable, setAsTable] = useState(false)
   const showTable = asTable && table !== undefined
   return (
-    <section aria-labelledby={id} className={cn("min-w-0 rounded-lg border bg-card p-4", className)}>
+    <section aria-labelledby={id} className={cn("min-w-0 rounded-xl border bg-card p-5", className)}>
       <header className="mb-3 flex flex-wrap items-start gap-x-3 gap-y-2">
         <div className="min-w-0 flex-1 basis-36">
-          <h2 id={id} className="text-[15px] font-semibold">{title}</h2>
+          <h2 id={id} className="text-base font-semibold">{title}</h2>
           {description ? <div className="text-[13px] text-muted-foreground">{description}</div> : null}
         </div>
         {empty ? null : (

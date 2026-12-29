@@ -13,12 +13,12 @@ import { cn } from "@/lib/utils"
 
 /** Chart cards: one column, two from a laptop up. Give a card `lg:col-span-2` for the full width. */
 export function ReportGrid({ className, ...props }: React.ComponentProps<"div">) {
-  return <div className={cn("grid grid-cols-1 items-start gap-4 lg:grid-cols-2 [&>*]:min-w-0", className)} {...props} />
+  return <div className={cn("grid grid-cols-1 items-stretch gap-5 lg:grid-cols-2 [&>*]:min-w-0", className)} {...props} />
 }
 
-/** A row of StatTiles. */
+/** A row of StatTiles in one frame. The gaps show the frame colour, so give it 2 or 4 tiles. */
 export function TileGrid({ className, ...props }: React.ComponentProps<"div">) {
-  return <div className={cn("grid grid-cols-1 gap-3 min-[420px]:grid-cols-2 xl:grid-cols-4 [&>*]:min-w-0", className)} {...props} />
+  return <div className={cn("grid grid-cols-1 gap-px overflow-hidden rounded-xl border bg-border min-[420px]:grid-cols-2 xl:grid-cols-4 [&>*]:min-w-0", className)} {...props} />
 }
 
 /** Colour of a shop. Pass every known shop, not only the filtered ones, so a filter never changes the colour. From the fifth shop on (of six or more) the slot is shared by "Lainnya". */
@@ -51,7 +51,7 @@ export function SalesNote() {
 }
 
 function Note({ tone, icon: Icon, children }: { tone: "info" | "warn" | "bad"; icon: typeof InfoIcon; children: ReactNode }) {
-  const look = { info: "bg-[#e8edfd] text-[#17317f]", warn: "bg-[#ffefd0] text-[#6b3a00]", bad: "bg-[#fce9e7] text-[#7d1510]" }[tone]
+  const look = { info: "bg-info-soft text-info", warn: "bg-warn-soft text-warn", bad: "bg-bad-soft text-bad" }[tone]
   return <li className={cn("flex items-start gap-2.5 rounded-lg px-3 py-2 text-[13px]", look)}><Icon aria-hidden className="mt-0.5 size-4 shrink-0" /><span className="min-w-0">{children}</span></li>
 }
 
@@ -84,8 +84,8 @@ export function ReportState<T extends object>({ query, needsOrders = true, child
   ) : null
   if (!data) {
     return failed ?? (
-      <div role="status" aria-label="Sedang memuat laporan" className="space-y-4">
-        <TileGrid>{[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-26 border bg-card" />)}</TileGrid>
+      <div role="status" aria-label="Sedang memuat laporan" className="space-y-5">
+        <TileGrid>{[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-28 rounded-none bg-card" />)}</TileGrid>
         <ReportGrid><Skeleton className="h-72 border bg-card lg:col-span-2" /><Skeleton className="h-60 border bg-card" /><Skeleton className="h-60 border bg-card" /></ReportGrid>
       </div>
     )
@@ -93,11 +93,11 @@ export function ReportState<T extends object>({ query, needsOrders = true, child
   const quality = (data as { quality?: Quality }).quality
   if (needsOrders && quality && quality.dataFrom === null) return <>{failed}<FirstLoad history={quality.history} /></>
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       {failed}
       {/* The old numbers stay in place while the next period is read, but they never look current. */}
       {query.isPlaceholderData ? <p role="status" className="flex items-center gap-2 text-[13px] text-muted-foreground"><Spinner aria-hidden /> Memuat angka untuk pilihan baru…</p> : null}
-      <div aria-busy={query.isPlaceholderData || undefined} className={cn("space-y-4 transition-opacity", query.isPlaceholderData && "pointer-events-none opacity-45")}>{children(data)}</div>
+      <div aria-busy={query.isPlaceholderData || undefined} className={cn("space-y-5 transition-opacity", query.isPlaceholderData && "pointer-events-none opacity-45")}>{children(data)}</div>
     </div>
   )
 }

@@ -49,10 +49,10 @@ const UNKNOWN_FILL = "color-mix(in oklab, var(--muted-foreground) 14%, var(--car
 export function Legend({ series, line, unknown }: { series: Series[]; line?: boolean; /** Some positions have no known value. */ unknown?: boolean }) {
   if (series.length < 2 && !unknown) return null
   return (
-    <ul className="mb-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-[#3e475a]">
+    <ul className="mb-2 flex flex-wrap gap-x-4 gap-y-1 text-[13px] text-soft-foreground">
       {series.map((s) => (
         <li key={s.key} className="flex max-w-full min-w-0 items-center gap-1.5">
-          <span aria-hidden style={{ background: seriesColor(s) }} className={cn("shrink-0", line || s.muted ? "h-0.5 w-3.5 rounded-full" : "size-2.5 rounded-[3px]")} />
+          {s.muted ? <span aria-hidden className="w-4 shrink-0 border-t-2 border-dashed border-muted-foreground/60" /> : <span aria-hidden style={{ background: seriesColor(s) }} className={cn("shrink-0", line ? "h-0.5 w-4 rounded-full" : "size-2.5 rounded-[3px]")} />}
           <span className="truncate" title={s.label}>{s.label}</span>
         </li>
       ))}
