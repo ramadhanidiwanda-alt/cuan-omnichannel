@@ -7,7 +7,7 @@ import { shopCaps, withScope, type SyncOutcome } from './sync.ts';
 
 const DAY_MS = 24 * 3600 * 1000;
 const WINDOW_MS = 14 * DAY_MS;   // API allows at most 15 days per range
-const FIRST_MS = 90 * DAY_MS;
+export const FIRST_MS = 90 * DAY_MS;
 const OVERLAP_MS = 7 * DAY_MS;   // a payout or return can still change some days later
 const MAX_ORDERS = 100;          // per run, so the reads leave room in the organisation's quota per minute
 const MAX_PAGES = 500;
@@ -140,7 +140,7 @@ function addDecimals(a: string, b: string): string {
 
 // ---- lists over a time range ------------------------------------------------
 
-function range(platform: Platform, shopId: string, from: string, to: string, cursor: string | null): RangeQuery {
+export function range(platform: Platform, shopId: string, from: string, to: string, cursor: string | null): RangeQuery {
   return { platform, shopId, from, to, cursor, limit: 50 };
 }
 
@@ -153,15 +153,19 @@ function oldestOpenPayout(db: Db, platform: Platform, shopId: string): number {
 
 /** The open payouts are looked for once a day, because one that never closes would make every run read 90 days. */
 function openPayoutsDue(ctx: Ctx, platform: Platform, shopId: string): number {
-  const key = `payouts_open_read:${platform}:${shopId}`;
+  return dailyMark(ctx, `payouts_open_read:${platform}:${shopId}`) ? oldestOpenPayout(ctx.db, platform, shopId) : Infinity;
+}
+
+/** True once a day for one key. */
+export function dailyMark(ctx: Ctx, key: string): boolean {
   const now = ctx.clock().getTime();
-  if (now - (readMark(ctx.db, key) ?? 0) < DAY_MS) return Infinity;
+  if (now - (readMark(ctx.db, key) ?? 0) < DAY_MS) return false;
   setSetting(ctx.db, key, new Date(now).toISOString());
-  return oldestOpenPayout(ctx.db, platform, shopId);
+  return true;
 }
 
 /** Reads 90 days the first time, later from the last success with an overlap, or from `since` when that is earlier (90 days at most). The mark moves only after every page was stored. */
-async function readRanges(ctx: Ctx, markKey: string, readPage: (from: string, to: string, cursor: string | null) => Promise<string | null>, since = Infinity): Promise<void> {
+export async function readRanges(ctx: Ctx, markKey: string, readPage: (from: string, to: string, cursor: string | null) => Promise<string | null>, since = Infinity): Promise<void> {
   const now = ctx.clock().getTime();
   const mark = readMark(ctx.db, markKey);
   const start = mark === null ? now - FIRST_MS : Math.min(mark - OVERLAP_MS, Math.max(since, now - FIRST_MS));

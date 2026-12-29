@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Ctx } from '../domain/context.ts';
 import { logActivity, recentActivity } from '../domain/context.ts';
-import { all, one, run } from '../db.ts';
+import { all, one, run, transaction } from '../db.ts';
 import { CuanApiError } from '../cuan/api.ts';
 import type { DemoApi } from '../cuan/demo.ts';
 import type { Platform, ShippingOption } from '../cuan/types.ts';
@@ -10,15 +10,17 @@ import {
   stockHistory,
 } from '../domain/stock.ts';
 import {
-  checkUnknown, dispatchDue, enqueueLabel, enqueuePrice, enqueueShip, getOutboxRow, latestForTarget, listOutbox,
+  checkUnknown, dispatchDue, enqueueLabel, enqueueMessage, enqueuePrice, enqueueShip, getOutboxRow, latestForTarget, listOutbox,
   outboxCounts, resendAfterCheck, retryFailed, sendEnabled, sendNow, setSendEnabled, type OutboxRow, type OutboxStatus,
 } from '../domain/outbox.ts';
 import {
   connectShops, getSyncState, handleWebhookEvent, listShops, refreshOrder, scopeOrders, scopeProducts, shopCaps, syncOrders,
   syncProducts, webhookSecret,
 } from '../domain/sync.ts';
+import { syncAffiliate } from '../domain/affiliate-sync.ts';
 import { addExpense, costsData, removeExpense, removeSkuCost, setFeeRate, setSkuCost } from '../domain/costs.ts';
 import { financeReport, operationsReport, overviewReport, salesReport, stockReport } from '../domain/reports/build.ts';
+import { affiliateReport } from '../domain/reports/affiliate.ts';
 import { parseScope } from '../domain/reports/scope.ts';
 import { describeError, describeOutcome } from './messages.ts';
 
@@ -29,6 +31,8 @@ export interface ApiAnswer { status: number; body: unknown }
 const PLATFORMS = new Set<string>(['shopee', 'tiktok_shop', 'scalev']);
 export const ID_PATTERN = /^[A-Za-z0-9._:-]{1,120}$/;
 const PAGE_SIZE = 50;
+/** The longest reply the API takes. */
+const MAX_REPLY = 2000;
 /** A SKU counts as low when this many or fewer pieces can still be sold in the shops. */
 const LOW_STOCK = 5;
 const HOUR = 3600;
@@ -64,7 +68,7 @@ export async function readApi(ctx: Ctx, path: string, query: URLSearchParams): P
   if (path === '/api/queue') return ok({ rows: listOutbox(ctx.db, 200).map(queueView), counts: outboxCounts(ctx.db) });
   if (path === '/api/activity') return ok({ rows: recentActivity(ctx, 200) });
   if (path === '/api/costs') return ok(costsData(ctx));
-  const named = /^\/api\/reports\/(overview|sales|finance|stock|operations)$/.exec(path);
+  const named = /^\/api\/reports\/(overview|sales|finance|stock|operations|affiliate)$/.exec(path);
   if (named) return report(ctx, named[1] ?? '', query);
 
   const target = shopPath(ctx, path);
@@ -72,6 +76,9 @@ export async function readApi(ctx: Ctx, path: string, query: URLSearchParams): P
   const { platform, shopId, rest } = target;
   if (rest === 'orders') return ok(orders(ctx, platform, shopId, query));
   if (rest === 'products') return ok(products(ctx, platform, shopId, query));
+  if (rest === 'chat') return chat(ctx, platform, shopId, query);
+  const talk = /^chat\/([^/]+)$/.exec(rest);
+  if (talk) return chatMessages(ctx, platform, shopId, decode(talk[1]), query);
   const order = /^orders\/([^/]+)(\/shipping)?$/.exec(rest);
   if (order) {
     const orderId = decode(order[1]);
@@ -88,6 +95,7 @@ function report(ctx: Ctx, name: string, query: URLSearchParams): ApiAnswer {
     case 'sales': return ok(salesReport(ctx, asked.scope));
     case 'finance': return ok(financeReport(ctx, asked.scope, describeError));
     case 'stock': return ok(stockReport(ctx, asked.scope));
+    case 'affiliate': return ok(affiliateReport(ctx, asked.scope, describeError));
     default: return ok(operationsReport(ctx, asked.scope));
   }
 }
@@ -241,6 +249,46 @@ async function shippingOptions(ctx: Ctx, platform: Platform, shopId: string, ord
   } catch (error) {
     return apiFailure(error);
   }
+}
+
+/** Where the platform's own list goes on. It has no meaning here and only goes back to the API. */
+const cursorOf = (query: URLSearchParams) => { const cursor = query.get('cursor'); return cursor && cursor.length <= 4000 ? cursor : null; };
+
+/** Conversations are read from the shop at every request and never stored: they can hold personal data of buyers. */
+async function chat(ctx: Ctx, platform: Platform, shopId: string, query: URLSearchParams): Promise<ApiAnswer> {
+  const caps = shopCaps(ctx.db, platform, shopId);
+  if (!caps.has('chat')) return refuse('Chat toko ini tidak bisa dibaca lewat API.', 409);
+  try {
+    const page = await ctx.api.listConversations(platform, shopId, cursorOf(query));
+    return ok({ conversations: page.conversations, nextCursor: page.nextCursor, canReply: caps.has('chat_reply'), readAt: ctx.clock().toISOString() });
+  } catch (error) {
+    return apiFailure(error);
+  }
+}
+
+async function chatMessages(ctx: Ctx, platform: Platform, shopId: string, conversationId: string, query: URLSearchParams): Promise<ApiAnswer> {
+  if (!ID_PATTERN.test(conversationId)) return missing();
+  if (!shopCaps(ctx.db, platform, shopId).has('chat')) return refuse('Chat toko ini tidak bisa dibaca lewat API.', 409);
+  try {
+    const page = await ctx.api.listMessages(platform, shopId, conversationId, cursorOf(query));
+    // A card can name an order that is not stored here; only a stored one gets a link.
+    const messages = page.messages.map((m) => ({
+      ...m, orderKnown: m.orderId !== null && orderStatus(ctx, platform, shopId, m.orderId) !== null,
+      productName: m.productId === null ? null : one<{ name: string }>(ctx.db,
+        'SELECT product_name AS name FROM variants WHERE platform = ? AND shop_id = ? AND product_id = ? LIMIT 1', platform, shopId, m.productId)?.name ?? null,
+    }));
+    return ok({ messages, nextCursor: page.nextCursor, reply: openReply(ctx, platform, shopId, conversationId) });
+  } catch (error) {
+    return apiFailure(error);
+  }
+}
+
+/** The last reply from this dashboard, as long as it needs attention. Sent ones are among the messages. */
+function openReply(ctx: Ctx, platform: Platform, shopId: string, conversationId: string) {
+  const row = one<OutboxRow>(ctx.db, `SELECT * FROM outbox WHERE kind = 'message' AND platform = ? AND shop_id = ? AND conversation_id = ?
+    ORDER BY id DESC LIMIT 1`, platform, shopId, conversationId);
+  if (!row || row.status === 'sent' || row.status === 'superseded') return null;
+  return { ...queueView(row), text: (JSON.parse(row.payload) as { text?: string }).text ?? '' };
 }
 
 function products(ctx: Ctx, platform: Platform, shopId: string, query: URLSearchParams) {
@@ -399,6 +447,12 @@ export async function writeApi(ctx: Ctx, demo: DemoApi | null, path: string, bod
     return ok({ message: 'Produk sedang dimuat.' });
   }
   if (rest === 'price') return changePrice(ctx, platform, shopId, text('productId'), text('variantId'), text('price'));
+  if (rest === 'affiliate/sync') {
+    background(ctx, syncAffiliate(ctx, platform, shopId));
+    return ok({ message: 'Pesanan afiliasi sedang dimuat.' });
+  }
+  const talk = /^chat\/([^/]+)\/reply$/.exec(rest);
+  if (talk) return reply(ctx, platform, shopId, decode(talk[1]), typeof body.text === 'string' ? body.text : '');
   const order = /^orders\/([^/]+)\/(ship|label)$/.exec(rest);
   if (order) {
     const orderId = decode(order[1]);
@@ -492,6 +546,17 @@ async function ship(ctx: Ctx, platform: Platform, shopId: string, orderId: strin
   // Read the order again so the page shows the new state at once; a failure here is harmless.
   if (getOutboxRow(ctx.db, id)?.status === 'sent') await refreshOrder(ctx, platform, shopId, orderId).catch(() => undefined);
   return answer;
+}
+
+async function reply(ctx: Ctx, platform: Platform, shopId: string, conversationId: string, raw: string): Promise<ApiAnswer> {
+  if (!ID_PATTERN.test(conversationId)) return missing();
+  if (!shopCaps(ctx.db, platform, shopId).has('chat_reply')) return refuse('Chat toko ini tidak bisa dibalas lewat API.');
+  const text = raw.trim();
+  if (text === '') return refuse('Tulis balasannya dulu.');
+  if (text.length > MAX_REPLY) return refuse(`Balasan paling panjang ${MAX_REPLY} huruf.`);
+  const id = transaction(ctx.db, () => enqueueMessage(ctx, { platform, shopId, conversationId, text }));
+  if (id === null) return refuse('Balasan sebelumnya di percakapan ini belum pasti terkirim. Periksa dulu.', 409);
+  return settle(ctx, id, 'Balasan terkirim.');
 }
 
 async function label(ctx: Ctx, platform: Platform, shopId: string, orderId: string): Promise<ApiAnswer> {

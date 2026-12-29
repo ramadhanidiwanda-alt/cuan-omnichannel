@@ -10,6 +10,7 @@ import { DemoApi } from './cuan/demo.ts';
 import type { Platform } from './cuan/types.ts';
 import type { Ctx } from './domain/context.ts';
 import { recoverInterrupted, dispatchDue } from './domain/outbox.ts';
+import { syncAffiliate } from './domain/affiliate-sync.ts';
 import { syncFinance, syncReturns, ordersToRead } from './domain/finance-sync.ts';
 import { historyProgress, loadHistory, scopeHistory } from './domain/history.ts';
 import { createSku, listSkus } from './domain/stock.ts';
@@ -86,7 +87,7 @@ export function createApp(config: Config, options: AppOptions = {}): App {
   /** What the reports need besides the current orders. Each part does a limited amount and goes on in the next round. */
   async function loadReportData(): Promise<void> {
     for (const { platform, shop_id: shopId } of listShops(db)) {
-      for (const load of [loadHistory, syncFinance, syncReturns]) {
+      for (const load of [loadHistory, syncFinance, syncReturns, syncAffiliate]) {
         await load(ctx, platform, shopId).catch((e) => logError(load.name, e));
       }
     }
@@ -109,6 +110,7 @@ export function createApp(config: Config, options: AppOptions = {}): App {
       while (historyProgress(db, [{ platform, shopId }]).state !== 'done' && await loadHistory(ctx, platform, shopId) === 'ok');
       while (await syncFinance(ctx, platform, shopId) === 'ok' && ordersToRead(ctx, platform, shopId, 1).length > 0);
       await syncReturns(ctx, platform, shopId);
+      await syncAffiliate(ctx, platform, shopId);
     }
     if (demo) transaction(db, () => seedDemoReports(ctx, demo));
   }

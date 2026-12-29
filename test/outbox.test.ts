@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openDatabase, one, run, type Db } from '../src/db.ts';
-import type { CuanApi, LabelBody, OrderQuery, PriceBody, RangeQuery, ShipBody, StockBody } from '../src/cuan/api.ts';
+import type { CuanApi, LabelBody, MessageBody, OrderQuery, PriceBody, RangeQuery, ShipBody, StockBody } from '../src/cuan/api.ts';
 import { CuanApiError, CuanTransportError } from '../src/cuan/api.ts';
 import { DemoApi } from '../src/cuan/demo.ts';
 import type { Ctx } from '../src/domain/context.ts';
@@ -56,6 +56,10 @@ class ScriptedApi implements CuanApi {
   postPrice(p: Platform, s: string, body: PriceBody, key: string) { return this.write('price', key, () => this.demo.postPrice(p, s, body, key)); }
   postShip(p: Platform, s: string, o: string, body: ShipBody, key: string) { return this.write('ship', key, () => this.demo.postShip(p, s, o, body, key)); }
   postLabel(p: Platform, s: string, o: string, body: LabelBody, key: string) { return this.write('label', key, () => this.demo.postLabel(p, s, o, body, key)); }
+  listAffiliateOrders(q: RangeQuery) { return this.demo.listAffiliateOrders(q); }
+  listConversations(p: Platform, s: string, c: string | null) { return this.demo.listConversations(p, s, c); }
+  listMessages(p: Platform, s: string, id: string, c: string | null) { return this.demo.listMessages(p, s, id, c); }
+  postMessage(p: Platform, s: string, id: string, body: MessageBody, key: string) { return this.write('message', key, () => this.demo.postMessage(p, s, id, body, key)); }
   listWebhooks() { return this.demo.listWebhooks(); }
   createWebhook(url: string, events: Parameters<DemoApi['createWebhook']>[1]) { return this.demo.createWebhook(url, events); }
   deleteWebhook(id: string) { return this.demo.deleteWebhook(id); }

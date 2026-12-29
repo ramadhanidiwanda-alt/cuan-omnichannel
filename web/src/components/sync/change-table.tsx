@@ -6,7 +6,7 @@ import type { Change } from "@/lib/api"
 import { number, time } from "@/lib/format"
 import { cn } from "@/lib/utils"
 
-export const KIND: Record<Change["kind"], string> = { stock: "Stok", price: "Harga", ship: "Pengiriman", label: "Label" }
+export const KIND: Record<Change["kind"], string> = { stock: "Stok", price: "Harga", ship: "Pengiriman", label: "Label", message: "Balasan chat" }
 
 export function ChangeTable({ rows, total, emptyTitle, sendOn, shopLabel, active, onOpen }: {
   rows: Change[]; total: number; emptyTitle: string; sendOn: boolean; shopLabel: (change: Change) => string; active: number | null; onOpen: (id: number) => void

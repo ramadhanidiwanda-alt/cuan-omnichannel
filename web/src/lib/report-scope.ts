@@ -1,6 +1,6 @@
 import { useSearchParams } from "react-router"
 
-import type { Shop, Platform } from "@/lib/api"
+import type { Capability, Shop, Platform } from "@/lib/api"
 import { PLATFORM, shopKey, shortShopName } from "@/lib/format"
 import { useShops } from "@/lib/queries"
 
@@ -14,12 +14,12 @@ export interface ReportScope { key: string; label: string; mark: Platform | "gro
  * Shops whose figures may be added up. Shopee data is never mixed with other platforms (the server refuses it too),
  * so with both connected this gives two scopes, and every figure, chart and table belongs to one of them.
  */
-export function sidesOf(connected: Shop[]): ReportScope[] {
+export function sidesOf(connected: Shop[], needs: Capability = "orders"): ReportScope[] {
   const isShopee = (s: Shop) => s.platform === "shopee"
   // Counted over every connected shop, like the server does.
   const separate = connected.some(isShopee) && !connected.every(isShopee)
   const side = (key: string, query: string, keep: (s: Shop) => boolean): ReportScope => {
-    const shops = connected.filter((s) => s.caps.includes("orders") && keep(s))
+    const shops = connected.filter((s) => s.caps.includes(needs) && keep(s))
     const platforms = [...new Set(shops.map((s) => s.platform))]
     return {
       // A side with one shop is that shop: it has its own entry in the choices.
@@ -31,13 +31,13 @@ export function sidesOf(connected: Shop[]): ReportScope[] {
   return sides.filter((s) => s.shops.length > 0)
 }
 
-/** The shop choice of the home and report pages, kept in the address as ?toko=. */
-export function useReportScope() {
+/** The shop choice of the home and report pages, kept in the address as ?toko=. Only shops with the capability take part. */
+export function useReportScope(needs: Capability = "orders") {
   const [params, setParams] = useSearchParams()
   const query = useShops()
   const connected = query.data?.shops ?? []
-  const shops = connected.filter((s) => s.caps.includes("orders"))
-  const sides = sidesOf(connected)
+  const shops = connected.filter((s) => s.caps.includes(needs))
+  const sides = sidesOf(connected, needs)
   const single = (s: Shop): ReportScope => ({ key: shopKey(s), label: shortShopName(s, connected), mark: s.platform, shops: [s], query: `shop=${encodeURIComponent(shopKey(s))}` })
   const options: Array<Pick<ReportScope, "key" | "label" | "mark">> = [
     ...(shops.length > 1 ? [{ key: ALL_SHOPS, label: "Semua toko", mark: "group" as const }] : []),

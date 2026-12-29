@@ -10,6 +10,7 @@ export const CHANGE_STATUS: Record<ChangeStatus, string> = {
 }
 export const CAPABILITY: Record<Capability, string> = {
   orders: "Pesanan", products: "Produk", stock: "Stok", prices: "Harga", ship: "Pengiriman", label: "Label", webhooks: "Notifikasi", finance: "Biaya dan pencairan", returns: "Retur",
+  chat: "Baca chat", chat_reply: "Balas chat", affiliate: "Pesanan afiliasi",
 }
 
 /** Deadline groups, most urgent first. Tomorrow ends at midnight WIB. */

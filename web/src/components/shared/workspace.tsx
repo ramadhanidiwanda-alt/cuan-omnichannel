@@ -37,13 +37,15 @@ interface WorkspaceProps extends React.ComponentProps<typeof PageHeader> {
   /** null: this view has no panel and the list takes the full width. */
   panel: ReactNode | null
   panelLabel: string
+  /** Another width for the panel on a wide screen. */
+  panelClass?: string
   /** On a narrow screen the panel covers the page while this is true. */
   open: boolean
   onBack: () => void
 }
 
 /** The frame of every work page: a list on the left and what is being worked on in a panel on the right. */
-export function Workspace({ top, toolbar, listLabel, children, footer, panel, panelLabel, open, onBack, ...header }: WorkspaceProps) {
+export function Workspace({ top, toolbar, listLabel, children, footer, panel, panelLabel, panelClass, open, onBack, ...header }: WorkspaceProps) {
   const back = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     // Hidden on a wide screen, where focus stays in the list.
@@ -63,7 +65,7 @@ export function Workspace({ top, toolbar, listLabel, children, footer, panel, pa
         {panel === null ? null : (
           <aside
             aria-label={panelLabel}
-            className={cn("flex min-h-0 flex-col bg-background lg:mt-4 lg:mr-8 lg:mb-6 lg:w-[360px] lg:shrink-0 lg:overflow-hidden lg:rounded-xl lg:border xl:w-[400px]", open ? "max-lg:absolute max-lg:inset-0 max-lg:z-20" : "max-lg:hidden")}
+            className={cn("flex min-h-0 flex-col bg-background lg:mt-4 lg:mr-8 lg:mb-6 lg:w-[360px] lg:shrink-0 lg:overflow-hidden lg:rounded-xl lg:border xl:w-[400px]", panelClass, open ? "max-lg:absolute max-lg:inset-0 max-lg:z-20" : "max-lg:hidden")}
           >
             <div className="shrink-0 border-b bg-background px-2 py-1 lg:hidden">
               <Button ref={back} variant="ghost" onClick={onBack}><ChevronLeftIcon /> {listLabel}</Button>

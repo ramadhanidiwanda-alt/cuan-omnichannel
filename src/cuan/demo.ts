@@ -1,18 +1,18 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import type {
-  CuanApi, LabelBody, OrderQuery, PriceBody, RangeQuery, ShipBody, StockBody,
+  CuanApi, LabelBody, MessageBody, OrderQuery, PriceBody, RangeQuery, ShipBody, StockBody,
 } from './api.ts';
 import { CuanApiError } from './api.ts';
 import type {
-  FeeType, LabelResult, Order, OrderFinance, OrderItem, OrderReturn, OrderStatus, Payout, Platform, Product, Shop, ShippingOption, Variant, Webhook,
+  AffiliateOrder, Capability, ChatMessage, Conversation, FeeType, LabelResult, Order, OrderFinance, OrderItem, OrderReturn, OrderStatus, Payout, Platform, Product, Shop, ShippingOption, Variant, Webhook,
   WebhookEventType, Write,
 } from './types.ts';
 
 // Fictional shops, products and buyers. Nothing here refers to a real seller or buyer.
 const DEMO_SHOPS: Shop[] = [
-  { platform: 'shopee', shopId: 'demo-shopee-1', capabilities: ['orders', 'products', 'stock', 'prices', 'ship', 'label', 'webhooks', 'finance', 'returns'] },
-  { platform: 'tiktok_shop', shopId: 'demo-tiktok-1', capabilities: ['orders', 'products', 'stock', 'prices', 'ship', 'label', 'webhooks', 'finance', 'returns'] },
-  // Scalev: no stock, shipping, label or money data through the API.
+  { platform: 'shopee', shopId: 'demo-shopee-1', capabilities: ['orders', 'products', 'stock', 'prices', 'ship', 'label', 'webhooks', 'finance', 'returns', 'affiliate'] },
+  { platform: 'tiktok_shop', shopId: 'demo-tiktok-1', capabilities: ['orders', 'products', 'stock', 'prices', 'ship', 'label', 'webhooks', 'finance', 'returns', 'chat', 'chat_reply', 'affiliate'] },
+  // Only TikTok Shop gives chat. Scalev: no stock, shipping, label or money data through the API.
   { platform: 'scalev', shopId: 'demo-scalev-1', capabilities: ['orders', 'products', 'prices'] },
 ];
 
@@ -80,6 +80,7 @@ export class DemoApi implements CuanApi {
   private readonly labels = new Set<string>();
   private readonly idempotent = new Map<string, { fingerprint: string; response: Write }>();
   private readonly returns = new Map<string, OrderReturn[]>();
+  private readonly chats = new Map<string, Array<{ id: string; unread: number; canReply: boolean; messages: ChatMessage[] }>>();
   private webhooks: Webhook[] = [];
   /** Filled with showcase only. */
   readonly statusMoments: DemoStatusMoment[] = [];
@@ -170,6 +171,34 @@ export class DemoApi implements CuanApi {
     return { returns: structuredClone(page), nextCursor };
   }
 
+  /** The orders that carry an affiliate fee, with the same commission as that fee. */
+  async listAffiliateOrders(query: RangeQuery): Promise<{ affiliateOrders: AffiliateOrder[]; nextCursor: string | null }> {
+    this.fault('listAffiliateOrders');
+    this.requireCapability(query.platform, query.shopId, 'affiliate');
+    const orders = this.ordersOf(query.platform, query.shopId).filter((o) => {
+      const at = Date.parse(o.createdAt ?? '');
+      return at >= Date.parse(query.from) && at < Date.parse(query.to);
+    });
+    const { page, nextCursor } = pageOf(orders.flatMap((o) => this.affiliateOf(query.platform, query.shopId, o)), query);
+    return { affiliateOrders: page, nextCursor };
+  }
+
+  async listConversations(platform: Platform, shopId: string, cursor: string | null): Promise<{ conversations: Conversation[]; nextCursor: string | null }> {
+    this.fault('listConversations');
+    this.requireCapability(platform, shopId, 'chat');
+    const last = (messages: ChatMessage[]) => messages.at(-1) ?? null;
+    const rows = [...(this.chats.get(key(platform, shopId)) ?? [])].sort((a, b) => (last(b.messages)?.sentAt ?? '').localeCompare(last(a.messages)?.sentAt ?? ''));
+    const { page, nextCursor } = pageOf(rows, { cursor, limit: 20 });
+    return { conversations: page.map((c) => structuredClone({ conversationId: c.id, unread: c.unread, canReply: c.canReply, lastMessage: last(c.messages), createdAt: c.messages[0]?.sentAt ?? null })), nextCursor };
+  }
+
+  async listMessages(platform: Platform, shopId: string, conversationId: string, cursor: string | null): Promise<{ messages: ChatMessage[]; nextCursor: string | null }> {
+    this.fault('listMessages');
+    this.requireCapability(platform, shopId, 'chat');
+    const { page, nextCursor } = pageOf([...this.findChat(platform, shopId, conversationId).messages].reverse(), { cursor, limit: 10 });
+    return { messages: structuredClone(page), nextCursor };
+  }
+
   async listProducts(platform: Platform, shopId: string, cursor: string | null) {
     this.fault('listProducts');
     this.requireShop(platform, shopId);
@@ -238,6 +267,18 @@ export class DemoApi implements CuanApi {
       this.findOrder(platform, shopId, orderId);
       this.labels.add(`${key(platform, shopId)}|${orderId}`);
       return { label: 'ready' };
+    });
+  }
+
+  async postMessage(platform: Platform, shopId: string, conversationId: string, body: MessageBody, idempotencyKey: string): Promise<Write> {
+    return this.write(idempotencyKey, 'message', { platform, shopId, conversationId, body }, () => {
+      this.requireCapability(platform, shopId, 'chat_reply');
+      const chat = this.findChat(platform, shopId, conversationId);
+      if (!chat.canReply) throw new CuanApiError('PROVIDER_ERROR', 500, false, 'PROVIDER_ERROR');
+      const messageId = `DEMO-MSG-${++this.counter}`;
+      chat.messages.push(demoMessage(messageId, 'seller', body.text, this.now().getTime()));
+      chat.unread = 0;
+      return { conversationId, messageId };
     });
   }
 
@@ -351,7 +392,7 @@ export class DemoApi implements CuanApi {
     }
   }
 
-  private requireCapability(platform: Platform, shopId: string, capability: 'finance' | 'returns'): void {
+  private requireCapability(platform: Platform, shopId: string, capability: Capability): void {
     this.requireShop(platform, shopId);
     if (!this.shops.some((s) => s.platform === platform && s.shopId === shopId && s.capabilities.includes(capability))) {
       throw new CuanApiError('NOT_SUPPORTED_BY_PLATFORM', 409, false, 'NOT_SUPPORTED_BY_PLATFORM');
@@ -379,6 +420,28 @@ export class DemoApi implements CuanApi {
       orderId: order.orderId, state: isSettled ? 'settled' : 'unsettled', settledAt: isSettled ? new Date(settled).toISOString() : null,
       net: { amount: String(net), currency: 'IDR' }, refund, fees: fees.map(([type, amount]) => ({ type, amount: { amount: String(amount), currency: 'IDR' } })),
     };
+  }
+
+  private affiliateOf(platform: Platform, shopId: string, order: Order): AffiliateOrder[] {
+    const finance = this.financeOf(platform, shopId, order);
+    if (!finance?.fees.some((f) => f.type === 'affiliate')) return [];
+    const random = randomFrom(`${order.orderId}|creator`);
+    const creator = pick(DEMO_CREATORS, ([, weight]) => weight, random).value[0];
+    return order.items.map((item) => {
+      const sales = Number(item.price?.amount ?? 0) * item.quantity;
+      return {
+        orderId: order.orderId, productId: item.productId ?? '0', variantId: item.variantId, name: platform === 'shopee' ? item.name : null, quantity: item.quantity, creator,
+        status: order.status === 'completed' ? 'completed' as const : 'pending' as const, platformStatus: order.platformStatus,
+        sales: { amount: String(sales), currency: 'IDR' }, commission: { amount: String(Math.round(sales * 0.08)), currency: 'IDR' },
+        commissionState: finance.state === 'settled' ? 'final' as const : 'estimated' as const, createdAt: order.createdAt ?? this.now().toISOString(),
+      };
+    });
+  }
+
+  private findChat(platform: Platform, shopId: string, conversationId: string) {
+    const chat = (this.chats.get(key(platform, shopId)) ?? []).find((c) => c.id === conversationId);
+    if (!chat) throw new CuanApiError('PROVIDER_ERROR', 500, true, 'PROVIDER_ERROR');
+    return chat;
   }
 
   private ordersOf(platform: Platform, shopId: string): Order[] {
@@ -455,6 +518,22 @@ export class DemoApi implements CuanApi {
       shopeeOrder('DEMO-00003', 'cancelled', 90, [kaos]),
     );
     this.counter = 3;
+
+    const minutesAgo = (m: number) => t.getTime() - m * 60_000;
+    const card = (id: string, type: 'image' | 'order' | 'product', ago: number, more: Partial<ChatMessage> = {}): ChatMessage =>
+      ({ ...demoMessage(id, 'buyer', null, minutesAgo(ago)), type, platformType: type === 'image' ? 'IMAGE' : `${type.toUpperCase()}_CARD`, ...more });
+    const say = (id: string, from: ChatMessage['from'], text: string, ago: number) => demoMessage(id, from, text, minutesAgo(ago));
+    this.chats.set(key('tiktok_shop', 'demo-tiktok-1'), [
+      { id: '7100000000000004821', unread: 2, canReply: true, messages: [
+        card('m1', 'product', 16, { productId: 'P-2001' }), say('m2', 'buyer', 'Kak, kaos hitam ukuran M masih ada?', 15), say('m3', 'buyer', 'Kalau beli 3 bisa dikirim hari ini?', 14)] },
+      { id: '7100000000000003307', unread: 1, canReply: true, messages: [
+        card('m1', 'order', 95, { orderId: 'DEMO-TT-4100' }), say('m2', 'buyer', 'Pesanan ini kapan dikirim ya?', 94), say('m3', 'seller', 'Halo kak, sedang kami siapkan. Paling lambat besok pagi sudah diserahkan ke kurir.', 80), say('m4', 'buyer', 'Oke kak, ditunggu resinya', 41)] },
+      { id: '7100000000000002264', unread: 0, canReply: true, messages: [
+        ...Array.from({ length: 11 }, (_, i) => say(`h${i}`, i % 2 ? 'seller' : 'buyer', i % 2 ? 'Baik kak, kami cek dulu ya.' : `Pertanyaan contoh nomor ${i / 2 + 1}`, 1700 - i * 9)),
+        say('m1', 'buyer', 'Botolnya tahan panas berapa jam?', 320), say('m2', 'seller', 'Tahan panas sekitar 6 jam kak, dingin sampai 12 jam.', 300), card('m3', 'image', 290), say('m4', 'seller', 'Betul kak, tutupnya yang model sedotan seperti di foto.', 280)] },
+      { id: '7100000000000001198', unread: 0, canReply: false, messages: [
+        say('m1', 'buyer', 'Barang sudah sampai, terima kasih', 5900), say('m2', 'system', 'Percakapan ini sudah ditutup.', 4300)] },
+    ]);
   }
 
   private seedShowcase(): void {
@@ -573,6 +652,13 @@ export class DemoApi implements CuanApi {
   }
 }
 
+/** Fictional creators and how often they bring an order. */
+const DEMO_CREATORS: Array<[name: string, weight: number]> = [['kreator.contoh.satu', 5], ['ulasan.contoh', 3], ['gaya.contoh', 2], ['dapur.contoh', 1], ['belanja.contoh', 1]];
+
+function demoMessage(messageId: string, from: ChatMessage['from'], text: string | null, at: number): ChatMessage {
+  return { messageId, from, type: 'text', platformType: 'TEXT', text, orderId: null, productId: null, sentAt: new Date(at).toISOString() };
+}
+
 /** Scalev names only the variant in an order item, as in the real API. */
 function itemProduct(platform: Platform, product: Product): string | null {
   return platform === 'scalev' ? null : product.productId;
@@ -614,7 +700,7 @@ function nextPayout(ms: number): number {
   return firstMonday + (Math.floor((ms - firstMonday) / week) + 1) * week;
 }
 
-function pageOf<T>(rows: T[], query: RangeQuery): { page: T[]; nextCursor: string | null } {
+function pageOf<T>(rows: T[], query: Pick<RangeQuery, 'cursor' | 'limit'>): { page: T[]; nextCursor: string | null } {
   const start = query.cursor === null ? 0 : Number(query.cursor);
   const end = start + Math.min(Math.max(query.limit, 1), 50);
   return { page: rows.slice(start, end), nextCursor: end < rows.length ? String(end) : null };

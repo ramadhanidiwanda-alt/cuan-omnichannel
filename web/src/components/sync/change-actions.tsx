@@ -36,7 +36,7 @@ export function ChangeActions({ change, sendOn }: { change: Change; sendOn: bool
   const consequence = confirming === "resend" && releaseShip
     ? "Catatan pengiriman ini dilepas dan tidak ada yang dikirim sekarang. Sesudahnya Anda memilih cara kirim lagi di halaman pesanan. Pastikan di dasbor toko bahwa pesanan ini memang belum diatur, supaya tidak diatur dua kali."
     : sendOn
-      ? "Perubahan ini akan dikirim lagi ke toko asli."
+      ? change.kind === "message" ? "Teks yang sama akan dikirim lagi ke pembeli." : "Perubahan ini akan dikirim lagi ke toko asli."
       : "Mode uji: perubahan hanya dicatat, belum dikirim ke toko."
 
   return (
@@ -44,7 +44,7 @@ export function ChangeActions({ change, sendOn }: { change: Change; sendOn: bool
       {canCheck ? (
         <>
           <Button size="lg" variant={canResend ? "outline" : "default"} disabled={write.isPending} onClick={() => write.mutate("check")}>{write.isPending ? <Spinner /> : null}Periksa di toko</Button>
-          <p className="text-xs text-muted-foreground">Hanya membaca keadaan di toko. Tidak ada yang dikirim.</p>
+          <p className="text-xs text-muted-foreground">{change.kind === "message" ? "Hanya membaca percakapannya." : "Hanya membaca keadaan di toko."} Tidak ada yang dikirim.</p>
         </>
       ) : null}
       {canResend ? <Button size="lg" disabled={write.isPending} onClick={() => setConfirming("resend")}>{resendText}</Button> : null}

@@ -15,7 +15,7 @@ function meaning({ status, kind, check }: Change, sendOn: boolean): string {
     case "sent": return "Toko sudah menerima perubahan ini."
     case "failed": return "Perubahan ini gagal dikirim. Baca keterangannya, lalu coba lagi."
     case "unknown": return `Toko mungkin sudah menerapkan perubahan ini.${kind === "label" ? "" : " Periksa dulu sebelum mengirim lagi."}`
-    case "superseded": return "Sudah diganti perubahan yang lebih baru, jadi yang ini tidak dikirim."
+    case "superseded": return kind === "message" ? "Balasan ini tidak dikirim. Alasannya ada di keterangan." : "Sudah diganti perubahan yang lebih baru, jadi yang ini tidak dikirim."
   }
 }
 

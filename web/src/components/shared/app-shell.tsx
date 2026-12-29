@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { ArrowLeftRightIcon, BoxesIcon, ChartNoAxesCombinedIcon, EllipsisIcon, HouseIcon, LogOutIcon, PackageIcon, ShoppingBagIcon, StoreIcon, TriangleAlertIcon, type LucideIcon } from "lucide-react"
+import { ArrowLeftRightIcon, BoxesIcon, ChartNoAxesCombinedIcon, EllipsisIcon, HandshakeIcon, HouseIcon, LogOutIcon, MessageCircleIcon, PackageIcon, ShoppingBagIcon, StoreIcon, TriangleAlertIcon, type LucideIcon } from "lucide-react"
 import { useQueryClient } from "@tanstack/react-query"
 import { Link, Outlet, useLocation } from "react-router"
 import { toast } from "sonner"
@@ -26,7 +26,9 @@ function useNav(): NavItem[] {
     { to: "/pesanan", label: "Pesanan", icon: ShoppingBagIcon, count: home?.shops.reduce((sum, s) => sum + s.ready, 0) },
     { to: "/stok", label: "Stok", icon: BoxesIcon, count: home?.lowStock.count, tone: "bg-warn-soft text-warn" },
     { to: "/produk", label: "Produk", icon: PackageIcon, count: home?.unmapped },
+    { to: "/chat", label: "Chat", icon: MessageCircleIcon },
     { to: "/laporan", label: "Laporan", icon: ChartNoAxesCombinedIcon, group: "Usaha" },
+    { to: "/afiliasi", label: "Afiliasi", icon: HandshakeIcon, group: "Usaha" },
     { to: "/sinkronisasi", label: "Sinkronisasi", icon: ArrowLeftRightIcon, count: home ? home.queue.failed + home.queue.unknown : 0, tone: "bg-bad-soft text-bad", group: "Usaha" },
     { to: "/toko", label: "Toko", icon: StoreIcon, group: "Usaha" },
   ]

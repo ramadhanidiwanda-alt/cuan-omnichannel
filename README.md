@@ -16,6 +16,8 @@
 - **Satu stok master** untuk semua toko, dengan stok cadangan supaya risiko menjual melebihi stok berkurang.
 - **Pemetaan SKU**: varian dengan SKU yang sama disarankan, Anda yang menyetujui.
 - **Kirim stok dan harga ke toko** lewat antrean yang mencatat hasil setiap perubahan.
+- **Chat pembeli** dibaca dan dibalas dari satu halaman (TikTok Shop).
+- **Afiliasi**: omzet, komisi, kreator, dan produk dari pesanan yang datang lewat afiliasi.
 - **Laporan bergrafik** untuk omzet, biaya, perkiraan laba, stok, dan ketepatan kirim, dengan tanggal yang bisa Anda atur sendiri.
 - **Mode uji** menyala sejak awal: tidak ada yang berubah di toko sebelum Anda mengizinkannya.
 
@@ -25,6 +27,8 @@
 | Ubah harga | ✅ | ✅ | ✅ |
 | Ubah stok | ✅ | ✅ | – |
 | Pengiriman dan label | ✅ | ✅ | – |
+| Chat pembeli | – | ✅ | – |
+| Pesanan afiliasi | ✅ | ✅ | – |
 
 ## Tampilan
 
@@ -117,6 +121,13 @@ Data Shopee tidak digabung dengan platform lain, sesuai ketentuan Shopee. Di **S
 - **Laba** butuh modal per SKU, yang Anda isi di **Laporan → Biaya** bersama biaya lain seperti iklan dan kemasan.
 - **Biaya platform, pencairan, dan retur** diambil dari toko yang menyediakannya lewat API (kemampuan `finance` dan `returns`). Untuk toko lain, isi persentase biaya; labanya ditandai sebagai perkiraan. Voucher yang Anda tanggung dihitung dari uang bersih yang dilaporkan platform.
 - **Ketepatan kirim** diukur sejak versi ini berjalan, karena waktu perubahan status sebelumnya tidak diketahui.
+
+## Chat dan afiliasi
+
+- **Chat** dibaca langsung dari toko setiap kali halamannya dibuka dan tidak disimpan. API tidak memberi nama pembeli, jadi percakapan dibedakan dari empat angka terakhir nomornya.
+- **Balasan chat** lewat antrean yang sama dengan perubahan lain. Teksnya disimpan hanya selama balasan itu belum terkirim, lalu dihapus. Satu percakapan hanya boleh punya satu balasan yang belum pasti. Balasan yang menunggu lebih dari 30 menit tidak dikirim lagi, karena mungkin sudah tidak sesuai dengan percakapannya.
+- **Afiliasi** memuat pesanan 90 hari ke belakang, lalu diperbarui berkala. Komisi ditandai perkiraan sampai platform menyelesaikannya. Shopee selalu dihitung sendiri.
+- Keduanya butuh izin `chat`, `chat_reply`, atau `affiliate` pada toko dan kunci API. Kalau belum ada, sambungkan ulang tokonya di Cuan Insight dan periksa akses kunci API-nya. Untuk Shopee, akun afiliasi disambungkan tersendiri.
 
 ## Batasan
 

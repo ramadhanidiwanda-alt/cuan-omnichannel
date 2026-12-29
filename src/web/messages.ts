@@ -12,6 +12,7 @@ export function describeError(code: string | null): string {
     case 'TOO_MANY_PAGES': return 'Data terlalu banyak untuk dibaca sekaligus.';
     case 'EXECUTION_OUTCOME_UNKNOWN': return 'Hasil di toko belum pasti.';
     case 'SHOP_NOT_FOUND': return 'Toko tidak ditemukan di akun Cuan Insight.';
+    case 'ACCESS_DENIED': return 'Kunci API atau tokonya belum punya izin untuk data ini. Periksa akses kunci dan sambungan toko di Cuan Insight.';
     case 'WRITE_NOT_ENABLED': return 'Kunci API ini belum punya izin menulis.';
     case 'NOT_SUPPORTED_BY_PLATFORM': return 'Toko tidak mendukung perubahan ini lewat API.';
     case 'LABEL_NOT_CREATED': return 'Label belum dibuat di toko. Tekan "Buat label" dulu.';
@@ -32,6 +33,6 @@ export function describeOutcome(status: OutboxStatus | 'recorded', done: string)
     case 'sending': return 'Sedang dikirim ke toko.';
     case 'failed': return 'Toko menolak perubahan ini. Lihat Sinkronisasi.';
     case 'unknown': return 'Hasilnya belum pasti. Periksa di Sinkronisasi sebelum mengulang.';
-    case 'superseded': return 'Diganti perubahan yang lebih baru.';
+    case 'superseded': return 'Tidak dikirim, karena sudah diganti atau terlalu lama menunggu.';
   }
 }

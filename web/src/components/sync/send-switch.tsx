@@ -33,7 +33,7 @@ export function SendSwitch({ queue }: { queue: UseQueryResult<QueueData> }) {
           <label htmlFor="send-switch" className="font-semibold">Kirim perubahan ke toko</label>
           <p className="text-[13px] text-muted-foreground">
             {on
-              ? "Aktif. Perubahan stok, harga, pengiriman, dan label dikirim ke toko asli."
+              ? "Aktif. Perubahan stok, harga, pengiriman, label, dan balasan chat dikirim ke toko asli."
               : "Mode uji. Perubahan hanya dicatat di sini, toko tidak diubah."}
           </p>
         </div>

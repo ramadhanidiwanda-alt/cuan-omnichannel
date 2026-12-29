@@ -1,5 +1,5 @@
 import type {
-  Capability, LabelResult, Order, OrderFinance, OrderReturn, OrderStatus, OrderSummary, Payout, Platform, Product, Shop,
+  AffiliateOrder, Capability, ChatMessage, Conversation, LabelResult, Order, OrderFinance, OrderReturn, OrderStatus, OrderSummary, Payout, Platform, Product, Shop,
   ShippingOption, Webhook, WebhookEventType, Write,
 } from './types.ts';
 
@@ -13,6 +13,11 @@ export interface CuanApi {
   listPayouts(query: RangeQuery): Promise<{ payouts: Payout[]; nextCursor: string | null }>;
   /** Returns updated in the range. */
   listReturns(query: RangeQuery): Promise<{ returns: OrderReturn[]; nextCursor: string | null }>;
+  /** Affiliate orders placed in the range, one row per product. */
+  listAffiliateOrders(query: RangeQuery): Promise<{ affiliateOrders: AffiliateOrder[]; nextCursor: string | null }>;
+  listConversations(platform: Platform, shopId: string, cursor: string | null): Promise<{ conversations: Conversation[]; nextCursor: string | null }>;
+  /** Newest first. */
+  listMessages(platform: Platform, shopId: string, conversationId: string, cursor: string | null): Promise<{ messages: ChatMessage[]; nextCursor: string | null }>;
   listProducts(platform: Platform, shopId: string, cursor: string | null): Promise<{ products: Product[]; nextCursor: string | null }>;
   listShippingOptions(platform: Platform, shopId: string, orderId: string, packageId: string | null): Promise<ShippingOption[]>;
   getLabel(platform: Platform, shopId: string, orderId: string, packageId: string | null): Promise<LabelResult>;
@@ -20,6 +25,7 @@ export interface CuanApi {
   postPrice(platform: Platform, shopId: string, body: PriceBody, idempotencyKey: string): Promise<Write>;
   postShip(platform: Platform, shopId: string, orderId: string, body: ShipBody, idempotencyKey: string): Promise<Write>;
   postLabel(platform: Platform, shopId: string, orderId: string, body: LabelBody, idempotencyKey: string): Promise<Write>;
+  postMessage(platform: Platform, shopId: string, conversationId: string, body: MessageBody, idempotencyKey: string): Promise<Write>;
   listWebhooks(): Promise<Webhook[]>;
   createWebhook(url: string, events: WebhookEventType[]): Promise<{ webhook: Webhook; secret: string }>;
   deleteWebhook(id: string): Promise<void>;
@@ -48,6 +54,7 @@ export interface RangeQuery {
 export interface StockBody { productId: string; variantId: string; quantity: number; warehouseId?: string }
 export interface PriceBody { productId: string; variantId: string; price: string; currency?: string }
 export interface ShipBody { packageId?: string; option: Record<string, unknown> }
+export interface MessageBody { text: string }
 export interface LabelBody { packageId?: string; format?: 'thermal' | 'a4' }
 
 /** A structured error answered by the API: safe to show by code and to decide retries. */
@@ -91,6 +98,9 @@ export const CAPABILITY_LABEL: Record<Capability, string> = {
   webhooks: 'webhook',
   finance: 'biaya dan pencairan',
   returns: 'retur',
+  chat: 'baca chat',
+  chat_reply: 'balas chat',
+  affiliate: 'pesanan afiliasi',
 };
 
 export const PLATFORM_LABEL: Record<Platform, string> = {
@@ -110,6 +120,9 @@ export class MissingKeyApi implements CuanApi {
   getOrderFinance() { return this.fail(); }
   listPayouts() { return this.fail(); }
   listReturns() { return this.fail(); }
+  listAffiliateOrders() { return this.fail(); }
+  listConversations() { return this.fail(); }
+  listMessages() { return this.fail(); }
   listProducts() { return this.fail(); }
   listShippingOptions() { return this.fail(); }
   getLabel() { return this.fail(); }
@@ -117,6 +130,7 @@ export class MissingKeyApi implements CuanApi {
   postPrice() { return this.fail(); }
   postShip() { return this.fail(); }
   postLabel() { return this.fail(); }
+  postMessage() { return this.fail(); }
   listWebhooks() { return this.fail(); }
   createWebhook() { return this.fail(); }
   deleteWebhook() { return this.fail(); }
