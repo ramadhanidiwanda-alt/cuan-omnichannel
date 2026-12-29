@@ -41,7 +41,7 @@ export function Deadline({ shipBy, active }: { shipBy: string | null; active: bo
   if (!active || !shipBy) return <span className="text-muted-foreground">-</span>
   const tone = deadlineTone(shipBy)
   return (
-    <span className={cn("block", tone === "late" ? "text-[#a8201a]" : tone === "soon" ? "text-[#7f4500]" : "text-muted-foreground")}>
+    <span className={cn("block", tone === "late" ? "text-bad" : tone === "soon" ? "text-warn" : "text-muted-foreground")}>
       <span className="block font-medium tabular-nums">{time(shipBy)}</span>
       <span className="block text-xs">{tone === "late" ? `Terlambat ${ago(shipBy).replace(" yang lalu", "")}` : ago(shipBy)}</span>
     </span>
@@ -76,7 +76,7 @@ export function OrderList({ rows, actionable, sendOn, stale, active, selected, o
                 onCheckedChange={() => onSelect(all === true ? new Set() : new Set(rows.map((r) => r.orderId)))} />
             </TableHead>
           ) : null}
-          <TableHead className={cn(HEAD, "@xl:w-40", !actionable && "pl-5")}>Pesanan</TableHead>
+          <TableHead className={cn(HEAD, "@xl:w-40", !actionable && "pl-4")}>Pesanan</TableHead>
           <TableHead className={cn(HEAD, "hidden @xl:table-cell")}>Barang</TableHead>
           <TableHead className={cn(HEAD, "hidden w-24 text-right @3xl:table-cell")}>Total</TableHead>
           <TableHead className={cn(HEAD, "w-39")}>Kirim sebelum</TableHead>
@@ -93,7 +93,7 @@ export function OrderList({ rows, actionable, sendOn, stale, active, selected, o
                   <Checkbox className="z-[1] mt-0.5" aria-label={`Pilih pesanan ${row.orderId}`} checked={selected.has(row.orderId)} disabled={stale} onCheckedChange={() => toggle(row.orderId)} />
                 </TableCell>
               ) : null}
-              <TableCell className={cn(CELL, !actionable && "pl-5")}>
+              <TableCell className={cn(CELL, !actionable && "pl-4")}>
                 <Link to={linkTo(row.orderId)} replace={replace} onClick={onOpen} aria-current={row.orderId === active ? "true" : undefined} className={cn(ROW_HIT, "font-mono text-[12.5px] tracking-tight break-all")}>{row.orderId}</Link>
                 <span className="block text-xs text-muted-foreground">{time(row.createdAt)}</span>
                 <span className="mt-1 block @xl:hidden"><Items items={row.items} /></span>

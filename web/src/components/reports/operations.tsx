@@ -1,7 +1,7 @@
 import type { ReactNode } from "react"
 import { Undo2Icon } from "lucide-react"
 
-import { BarList, ChartCard, LineChart, StatTile } from "@/components/charts"
+import { BarList, ChartCard, ColumnChart, Donut, foldParts, LineChart, Radial, StatTile } from "@/components/charts"
 import { isKnownDay, QualityNote, ReportState, TileGrid } from "@/components/reports/parts"
 import { EmptyState } from "@/components/shared/page"
 import { Fact, Facts, Strip } from "@/components/shared/workspace"
@@ -33,11 +33,11 @@ function Operations({ data }: { data: OperationsReport }) {
   const cell = (value: number | null) => (value === null ? NONE : number(value))
   const shippedKnown = shipped.some((v) => v !== null)
   const statuses = STATUSES.filter((s) => data.status[s]).map((s) => ({ key: s, name: ORDER_STATUS[s], value: data.status[s]! }))
-  const carriers = fold(data.carriers.map((c, i) => ({ key: c.carrier ?? `none-${i}`, name: c.carrier ?? NONE, value: c.orders })))
-  const reasons = fold(returns.reasons.map((r, i) => ({ key: r.reason ?? `none-${i}`, name: r.reason ?? "Tanpa alasan dari platform", value: r.count })))
+  const carriers = foldParts(data.carriers.map((c, i) => ({ key: c.carrier ?? `none-${i}`, name: c.carrier ?? NONE, value: c.orders })))
+  const reasons = foldParts(returns.reasons.map((r, i) => ({ key: r.reason ?? `none-${i}`, name: r.reason ?? "Tanpa alasan dari platform", value: r.count })))
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       <div className="overflow-hidden rounded-lg border *:border-b-0">
         <Strip tone="neutral">
           {data.measuredFrom
@@ -70,21 +70,33 @@ function Operations({ data }: { data: OperationsReport }) {
           ]} />
       </ChartCard>
 
-      <div className="grid gap-4 lg:grid-cols-2 *:min-w-0">
+      <div className="grid gap-5 lg:grid-cols-3 *:min-w-0">
+        <ChartCard title="Kirim tepat waktu" empty={measured ? null : "Belum ada pesanan yang waktu kirimnya terukur di periode ini."}>
+          <Radial label="Kirim tepat waktu" value={measured ? onTime.onTime / measured : null} note="tepat waktu" />
+        </ChartCard>
+        <ChartCard className="lg:col-span-2" title="Tepat waktu dan terlambat" description="Menurut hari pesanan dibuat, hanya pesanan yang waktu kirimnya terukur."
+          empty={measured ? null : "Belum ada pesanan yang waktu kirimnya terukur di periode ini."}
+          table={{ head: ["Hari", "Tepat waktu", "Terlambat"], numeric: [1, 2], rows: data.days.map((d) => [dayLabel(d.date), number(d.onTime), number(d.late)]) }}>
+          <ColumnChart label="Pesanan tepat waktu dan terlambat" x={data.days.map((d) => d.date)} xLabel={dayLabel} format={number}
+            series={[{ key: "onTime", label: "Tepat waktu", slot: 1, values: data.days.map((d) => d.onTime) }, { key: "late", label: "Terlambat", slot: "bad", values: data.days.map((d) => d.late) }]} />
+        </ChartCard>
+      </div>
+
+      <div className="grid gap-5 lg:grid-cols-2 *:min-w-0">
         <ChartCard title="Status sekarang" description="Status terakhir dari pesanan di periode ini." empty={statuses.length ? null : "Belum ada pesanan di periode ini."}
           table={{ head: ["Status", "Pesanan"], numeric: [1], rows: statuses.map((s) => [s.name, number(s.value)]) }}>
           <BarList label="Pesanan menurut status" format={number} rows={statuses} />
         </ChartCard>
         <ChartCard title="Kurir" description="Jumlah pesanan per kurir." empty={carriers.length ? null : "Belum ada pesanan dengan kurir di periode ini."}
           table={{ head: ["Kurir", "Pesanan"], numeric: [1], rows: carriers.map((c) => [c.name, number(c.value)]) }}>
-          <BarList label="Pesanan menurut kurir" format={number} rows={carriers} />
+          <Donut label="Pesanan menurut kurir" format={number} parts={carriers} center={{ value: number(carriers.reduce((sum, c) => sum + c.value, 0)), note: "pesanan" }} />
         </ChartCard>
       </div>
 
       {!returns.available ? (
         <Plain><EmptyState icon={Undo2Icon} title="Data retur belum tersedia">Toko yang dipilih belum menyediakan data retur.</EmptyState></Plain>
       ) : (
-        <div className="grid gap-4 lg:grid-cols-2 *:min-w-0">
+        <div className="grid gap-5 lg:grid-cols-2 *:min-w-0">
           <Plain>
             <div className="space-y-4 p-4">
               <h2 className="font-semibold">Retur</h2>
@@ -98,7 +110,7 @@ function Operations({ data }: { data: OperationsReport }) {
           </Plain>
           <ChartCard title="Alasan retur" empty={reasons.length ? null : "Tidak ada retur di periode ini."}
             table={{ head: ["Alasan", "Retur"], numeric: [1], rows: reasons.map((r) => [r.name, number(r.value)]) }}>
-            <BarList label="Retur menurut alasan" format={number} rows={reasons} />
+            <Donut label="Retur menurut alasan" format={number} parts={reasons} center={{ value: number(reasons.reduce((sum, r) => sum + r.value, 0)), note: "retur" }} />
           </ChartCard>
         </div>
       )}
@@ -107,12 +119,5 @@ function Operations({ data }: { data: OperationsReport }) {
 }
 
 function Plain({ children }: { children: ReactNode }) {
-  return <section className="min-w-0 rounded-lg border bg-background">{children}</section>
-}
-
-/** The eight largest, with the rest together as "Lainnya". */
-function fold(rows: Array<{ key: string; name: string; value: number }>) {
-  const sorted = [...rows].sort((a, b) => b.value - a.value)
-  if (sorted.length <= 8) return sorted
-  return [...sorted.slice(0, 7), { key: "rest", name: "Lainnya", value: sorted.slice(7).reduce((sum, r) => sum + r.value, 0) }]
+  return <section className="min-w-0 rounded-xl border bg-background">{children}</section>
 }

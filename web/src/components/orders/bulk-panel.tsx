@@ -67,7 +67,7 @@ export function BulkPanel({ shop, caps, orders, onRemove, onClear, onStart }: {
                   <span className="block truncate text-xs text-muted-foreground">{o.items[0]?.name ?? "-"}</span>
                 </span>
                 {o.status === "ready_to_ship" && o.shipBy ? (
-                  <span className={cn("shrink-0 text-xs", tone === "late" ? "text-[#a8201a]" : tone === "soon" ? "text-[#7f4500]" : "text-muted-foreground")}>{ago(o.shipBy)}</span>
+                  <span className={cn("shrink-0 text-xs", tone === "late" ? "text-bad" : tone === "soon" ? "text-warn" : "text-muted-foreground")}>{ago(o.shipBy)}</span>
                 ) : null}
                 <Button size="icon-sm" variant="ghost" aria-label={`Keluarkan ${o.orderId} dari pilihan`} onClick={() => onRemove(o.orderId)}><XIcon /></Button>
               </li>

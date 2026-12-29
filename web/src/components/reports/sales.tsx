@@ -2,8 +2,9 @@ import { useState } from "react"
 
 import { BarList, ChartCard, ColumnChart, Donut, Heatmap } from "@/components/charts"
 import { isKnownDay, QualityNote, ReportGrid, ReportState, SalesNote } from "@/components/reports/parts"
+import { productShares } from "@/components/reports/products"
 import { shopSeries, useKnownShops } from "@/components/reports/shops"
-import { Button } from "@/components/ui/button"
+import { Segments } from "@/components/shared/controls"
 import { addDays, dayLabel, dayLabelLong, number, percent, rupiah, rupiahShort, shopKey } from "@/lib/format"
 import type { ProductSale, SalesReport } from "@/lib/reports"
 import { useReport } from "@/lib/use-report"
@@ -40,7 +41,7 @@ function busiest(hours: number[][]): string | null {
   return `Paling ramai: ${WEEKDAYS[best.day]} pukul ${HOURS[best.hour]} sampai ${HOURS[(best.hour + 1) % 24]} WIB, ${number(best.count)} pesanan.`
 }
 
-function Products({ products, count }: { products: ProductSale[]; count: number }) {
+function Products({ products, count, course }: { products: ProductSale[]; count: number; /** Sales per day as the steps of the chart. */ course: (daily: number[]) => Array<number | null> }) {
   const [by, setBy] = useState<"sales" | "units">("sales")
   const sorted = [...products].sort((a, b) => b[by] - a[by])
   const top = sorted.slice(0, 10)
@@ -50,9 +51,7 @@ function Products({ products, count }: { products: ProductSale[]; count: number 
       description={`${count > top.length ? `${number(top.length)} teratas dari ${number(count)} produk yang terjual.` : "Semua produk yang terjual."}${count > products.length ? ` Daftar ini diambil dari ${number(products.length)} produk dengan omzet terbesar.` : ""}`}
       empty={products.length ? null : "Belum ada produk yang terjual di periode ini."}
       action={
-        <div role="group" aria-label="Urutkan produk" className="flex rounded-md border p-0.5">
-          {(["sales", "units"] as const).map((v) => <Button key={v} size="sm" variant={by === v ? "secondary" : "ghost"} aria-pressed={by === v} onClick={() => setBy(v)}>{v === "sales" ? "Omzet" : "Jumlah"}</Button>)}
-        </div>
+        <Segments label="Urutkan produk" value={by} onChange={setBy} options={[{ value: "sales", label: "Omzet" }, { value: "units", label: "Jumlah" }]} />
       }
       table={{
         head: ["Produk", "SKU", "Terjual", "Omzet", "Omzet sebelumnya", "Pesanan"], numeric: [2, 3, 4, 5],
@@ -62,7 +61,7 @@ function Products({ products, count }: { products: ProductSale[]; count: number 
       <BarList
         label={by === "sales" ? "Omzet per produk" : "Jumlah terjual per produk"} format={by === "sales" ? rupiah : (v) => `${number(v)} barang`}
         rows={top.map((p, i) => ({
-          key: p.skuId === null ? `${p.sku ?? ""}|${p.name}|${i}` : String(p.skuId), name: p.name, value: p[by],
+          key: p.skuId === null ? `${p.sku ?? ""}|${p.name}|${i}` : String(p.skuId), name: p.name, value: p[by], trend: course(p.daily),
           note: `${p.sku ? `${p.sku} · ` : ""}${by === "sales" ? `${number(p.units)} barang` : rupiah(p.sales)} · ${number(p.orders)} pesanan`,
         }))}
       />
@@ -89,6 +88,8 @@ function Sales({ data }: { data: SalesReport }) {
   const paid = payment.cod + payment.prepaid + payment.unknown
   const allSales = shops.reduce((sum, s) => sum + s.sales, 0)
   const rush = busiest(data.hours)
+  const products = productShares(data)
+  const perProduct = products.series.map((s) => ({ ...s, values: group.sum(s.values.map((v, i) => (known[i] ? v : null))) }))
   return (
     <>
       <QualityNote quality={quality} from={data.period.from} />
@@ -123,7 +124,19 @@ function Sales({ data }: { data: SalesReport }) {
             }))} />
           </ChartCard>
         ) : null}
-        <Products products={data.products} count={data.productCount} />
+        <ChartCard
+          title="Porsi omzet per barang" empty={products.parts.length ? null : "Belum ada produk yang terjual di periode ini."}
+          table={{ head: ["Barang", "Omzet", "Bagian"], numeric: [1, 2], rows: products.parts.map((p) => [p.name, rupiah(p.value), percent(allSales ? p.value / allSales : 0)]) }}
+        >
+          <Donut label="Omzet per barang" parts={products.parts} format={rupiah} center={{ value: rupiahShort(allSales), note: "total omzet" }} />
+        </ChartCard>
+        <ChartCard
+          title={`Omzet barang per ${per}`} description={when} empty={products.parts.length ? null : "Belum ada produk yang terjual di periode ini."}
+          table={{ head: [group.weekly ? "Minggu" : "Tanggal", ...perProduct.map((s) => s.label)], numeric: perProduct.map((_, i) => i + 1), rows: group.x.map((date, i) => [stepName(date), ...perProduct.map((s) => cell(s.values[i], rupiah))]) }}
+        >
+          <ColumnChart label={`Omzet barang per ${per}`} x={group.x} xLabel={dayLabel} series={perProduct} format={rupiah} axis={rupiahShort} height={260} />
+        </ChartCard>
+        <Products products={data.products} count={data.productCount} course={(daily) => group.sum(mask(daily))} />
         <ChartCard
           title="Jam ramai" description={rush ?? undefined} empty={rush ? null : "Belum ada pesanan untuk melihat jam ramai."}
           table={{ head: ["Jam", ...WEEKDAYS], numeric: [1, 2, 3, 4, 5, 6, 7], rows: HOURS.map((h, i) => [h, ...WEEKDAYS.map((_, d) => number(data.hours[d]?.[i] ?? 0))]) }}

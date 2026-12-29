@@ -67,6 +67,8 @@ export interface ProductSale {
   sales: number
   orders: number
   salesBefore: number | null
+  /** Sales per day of the period, same day order as days. */
+  daily: number[]
 }
 
 export interface SalesReport extends ReportBase {
@@ -163,7 +165,8 @@ export interface OperationsReport extends ReportBase {
   /** First moment order_status_events was filled, or null. */
   measuredFrom: string | null
   cancelRate: { value: number | null; before: number | null }
-  days: Array<{ date: string; orders: number; cancelled: number; shipped: number }>
+  /** shipped counts the day of shipping. onTime and late count the day the order was created, so they add up to onTime above. */
+  days: Array<{ date: string; orders: number; cancelled: number; shipped: number; onTime: number; late: number }>
   carriers: Array<{ carrier: string | null; orders: number }>
   returns: {
     /** false: none of the chosen shops gives return data. */

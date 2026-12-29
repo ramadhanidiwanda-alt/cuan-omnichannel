@@ -122,6 +122,7 @@ test('overview: sales leave out unpaid, cancelled, foreign and undated orders, o
   assert.deepEqual(r.orders, { value: 5, before: 1 });
   assert.deepEqual(r.units, { value: 9, before: 1 });
   assert.deepEqual(r.average, { value: 130_000, before: 100_000 });
+  // On time and late stand on the day of the order, shipped on the day of shipping.
   assert.deepEqual(r.days, [
     { date: '2026-12-10', sales: 200_000, orders: 1 }, { date: '2026-12-11', sales: 150_000, orders: 2 }, { date: '2026-12-12', sales: 170_000, orders: 2 },
   ]);
@@ -181,9 +182,9 @@ test('overview: late orders count now; a loss and a clear rise of cancellations 
 test('sales: products by master SKU, hours, payment and a fixed shop order', async () => {
   const r = await report<SalesReport>(shopWeek(), 'sales');
   assert.deepEqual(r.products, [
-    { sku: 'A', skuId: 1, name: 'Produk A', units: 5, sales: 470_000, orders: 4, salesBefore: 100_000 },
-    { sku: 'B', skuId: 2, name: 'Produk B', units: 1, sales: 50_000, orders: 1, salesBefore: 0 },
-    { sku: 'X-1', skuId: null, name: 'Tanpa harga', units: 3, sales: 0, orders: 1, salesBefore: 0 },
+    { sku: 'A', skuId: 1, name: 'Produk A', units: 5, sales: 470_000, orders: 4, salesBefore: 100_000, daily: [200_000, 100_000, 170_000] },
+    { sku: 'B', skuId: 2, name: 'Produk B', units: 1, sales: 50_000, orders: 1, salesBefore: 0, daily: [0, 50_000, 0] },
+    { sku: 'X-1', skuId: null, name: 'Tanpa harga', units: 3, sales: 0, orders: 1, salesBefore: 0, daily: [0, 0, 0] },
   ]);
   assert.equal(r.productCount, 3);
   assert.deepEqual(r.shopDays.map((s) => [s.shopId, s.sales]), [['c1', [0, 0, 80_000]], ['s1', [200_000, 150_000, 0]], ['t1', [0, 0, 90_000]]]);
@@ -371,9 +372,9 @@ test('operations: status, deadlines, hours to ship, couriers and returns', async
   assert.equal(r.measuredFrom, '2026-12-12T00:00:00.000Z');
   assert.deepEqual(r.cancelRate, { value: 1 / 11, before: 0 });
   assert.deepEqual(r.days, [
-    { date: '2026-12-10', orders: 1, cancelled: 0, shipped: 0 },
-    { date: '2026-12-11', orders: 8, cancelled: 1, shipped: 0 },
-    { date: '2026-12-12', orders: 2, cancelled: 0, shipped: 2 },
+    { date: '2026-12-10', orders: 1, cancelled: 0, shipped: 0, onTime: 0, late: 0 },
+    { date: '2026-12-11', orders: 8, cancelled: 1, shipped: 0, onTime: 1, late: 1 },
+    { date: '2026-12-12', orders: 2, cancelled: 0, shipped: 2, onTime: 0, late: 0 },
   ]);
   assert.deepEqual(r.carriers, [{ carrier: null, orders: 6 }, { carrier: 'JNE', orders: 2 }]);
   assert.deepEqual(r.returns, {

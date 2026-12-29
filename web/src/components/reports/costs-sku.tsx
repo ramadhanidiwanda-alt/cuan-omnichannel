@@ -85,7 +85,7 @@ export function SkuCosts({ data }: { data: CostsData }) {
             </TableBody>
           </Table>
         )}
-        <Pager page={current} pageSize={PAGE} total={rows.length} onPage={setPage} />
+        <Pager inCard page={current} pageSize={PAGE} total={rows.length} onPage={setPage} />
       </>}
     </CostSection>
   )
@@ -190,7 +190,7 @@ function CostDetail({ sku, today, from }: { sku: SkuCost; today: string; from: s
         <Button type="submit" className="w-fit" disabled={save.isPending}>{save.isPending ? <Spinner /> : null}Simpan modal</Button>
       </form>
       <div>
-        <h3 className="mb-2 text-[13px] font-semibold text-[#3e475a]">Riwayat modal</h3>
+        <h3 className="mb-2 text-[13px] font-semibold text-soft-foreground">Riwayat modal</h3>
         {sku.costs.length === 0 ? <p className="text-[13px] text-muted-foreground">Belum ada modal yang dicatat.</p> : (
           <ul className={PANEL_LIST}>
             {sku.costs.map((c, i) => (

@@ -83,9 +83,9 @@ export function ShipForm({ shop, orderId, extra }: { shop: ShopRef; orderId: str
           </>
         )}
       {unsure ? (
-        <Alert className="border-0 bg-[#ffefd0]">
+        <Alert className="border-0 bg-warn-soft">
           <AlertTitle>Hasilnya belum pasti</AlertTitle>
-          <AlertDescription className="text-[#5a3000]">{ship.error.message} <Link to="/sinkronisasi">Buka Sinkronisasi</Link></AlertDescription>
+          <AlertDescription className="text-warn">{ship.error.message} <Link to="/sinkronisasi">Buka Sinkronisasi</Link></AlertDescription>
         </Alert>
       ) : null}
       <div className="flex gap-2 *:flex-1">

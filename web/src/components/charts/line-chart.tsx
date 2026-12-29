@@ -36,7 +36,7 @@ export function LineChart(props: LineChartProps) {
               return (
                 <g key={first}>
                   {main.length === 1 && !s.muted ? <path d={`${line}L${cx(end).toFixed(1)} ${y(0)}L${cx(first).toFixed(1)} ${y(0)}Z`} fill={color} fillOpacity={0.1} /> : null}
-                  <path d={line} fill="none" stroke={color} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
+                  <path d={line} fill="none" stroke={color} strokeWidth={s.muted ? 1.5 : 2} strokeDasharray={s.muted ? "4 4" : undefined} strokeLinejoin="round" strokeLinecap="round" />
                 </g>
               )
             })}

@@ -2,7 +2,8 @@ import { useState, type ReactNode } from "react"
 import { CalculatorIcon, CircleCheckIcon, InfoIcon, ReceiptIcon, TriangleAlertIcon } from "lucide-react"
 import { Link } from "react-router"
 
-import { BarList, ChartCard, ColumnChart, StatTile, Waterfall } from "@/components/charts"
+import { BarList, ChartCard, ColumnChart, Donut, foldParts, ShareBars, StatTile, Waterfall } from "@/components/charts"
+import { EXPENSE_SLOT } from "@/components/reports/costs-charts"
 import { EXPENSE } from "@/components/reports/costs-expense"
 import { changeRatio, isKnownDay, QualityNote, ReportState, TileGrid, useTabLink } from "@/components/reports/parts"
 import { ToneBadge, type Tone } from "@/components/shared/badges"
@@ -63,7 +64,7 @@ function Finance({ data, costs, oneShop }: { data: FinanceReport; costs: CostsDa
   const nothing = coverage.salesTotal === 0 && total.expenses === 0 && total.fees === 0 && total.refunds === 0
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       <Coverage data={data} has={has} oneShop={oneShop} />
       <SyncProblem sync={data.sync} what="Data biaya dan pencairan" />
       <QualityNote quality={data.quality} from={data.period.from} />
@@ -80,52 +81,110 @@ function Finance({ data, costs, oneShop }: { data: FinanceReport; costs: CostsDa
       </TileGrid>
 
       {nothing ? (
-        <div className="rounded-lg border bg-background">
+        <div className="rounded-xl border bg-background">
           <EmptyState icon={ReceiptIcon} title="Belum ada penjualan atau biaya di periode ini">Pilih rentang tanggal lain untuk melihat angkanya.</EmptyState>
         </div>
       ) : !has.goods ? (
-        <div className="rounded-lg border bg-background">
+        <div className="rounded-xl border bg-background">
           <EmptyState icon={CalculatorIcon} title="Laba belum bisa dihitung" action={<Button asChild><Link to={link("biaya")}>Isi modal barang</Link></Button>}>
             Belum ada modal untuk barang yang terjual di periode ini. Isi modal per SKU, yaitu harga beli atau biaya membuat satu barang. Mulai dari SKU yang paling laku.
           </EmptyState>
         </div>
       ) : (
-        <div className="grid gap-4 lg:grid-cols-2 *:min-w-0">
+        <div className="grid gap-5 lg:grid-cols-2 *:min-w-0">
+          <WhereMoneyGoes data={data} costs={costs} />
           <ChartCard title="Dari omzet ke laba" description={has.exact ? "Ke mana uang penjualan pergi." : "Ke mana uang penjualan pergi. Labanya masih perkiraan."}
             table={{ head: ["Bagian", "Jumlah"], numeric: [1], rows: waterfall(total, has, chartName).map((s) => [s.name, rupiah(s.value)]) }}>
             <Waterfall label="Dari omzet ke laba" format={rupiah} axis={rupiahShort} steps={waterfall(total, has, chartName)} />
           </ChartCard>
-          <ChartCard title={`${chartName} per ${weekly ? "minggu" : "hari"}`}
+          <ChartCard className="lg:col-span-2" title={`Omzet dan ${chartName.toLowerCase()} per ${weekly ? "minggu" : "hari"}`}
             description={weekly ? "Minggu dimulai hari Senin. Batang di bawah nol berarti rugi." : "Batang di bawah nol berarti rugi."}
             empty={profits.some((p) => p !== null && p !== 0) ? null : "Belum ada laba atau rugi yang bisa dihitung."}
             table={{ head: [weekly ? "Minggu mulai" : "Hari", "Omzet", chartName], numeric: [1, 2],
               rows: data.steps.map((s, i) => [dayLabel(s.from), read[i] ? rupiah(s.sales) : "Belum diketahui", profits[i] == null ? "Belum diketahui" : rupiah(profits[i])]) }}>
-            <ColumnChart label={`${chartName} per ${weekly ? "minggu" : "hari"}`} x={data.steps.map((s) => s.from)} xLabel={dayLabel} format={rupiah} axis={rupiahShort}
-              series={[{ key: "profit", label: chartName, slot: 1, values: profits }]} />
+            <ColumnChart grouped label={`Omzet dan ${chartName.toLowerCase()} per ${weekly ? "minggu" : "hari"}`} x={data.steps.map((s) => s.from)} xLabel={dayLabel} format={rupiah} axis={rupiahShort} height={260}
+              series={[{ key: "sales", label: "Omzet", slot: "rest", values: data.steps.map((s, i) => (read[i] ? s.sales : null)) }, { key: "profit", label: chartName, slot: 1, values: profits }]} />
           </ChartCard>
         </div>
       )}
 
       {nothing ? null : <ProfitTable data={data} has={has} profitName={profitName} />}
 
-      <div className="grid gap-4 lg:grid-cols-2 *:min-w-0">
+      <div className="grid gap-5 lg:grid-cols-2 *:min-w-0">
         <ChartCard title="Biaya platform menurut jenis" description="Hanya angka yang diberikan platform, tanpa perkiraan persentase."
           empty={data.fees.length ? null : coverage.feesActual ? "Tidak ada potongan di periode ini." : "Platform belum memberi rincian biaya untuk periode ini."}
           table={{ head: ["Jenis", "Jumlah"], numeric: [1], rows: data.fees.map((f) => [FEE[f.type], rupiah(f.amount)]) }}>
-          <BarList label="Biaya platform menurut jenis" format={rupiah}
-            rows={data.fees.map((f) => ({ key: f.type, name: FEE[f.type], value: f.amount, note: f.amount < 0 ? "pengurang biaya dari platform" : undefined }))} />
+          {/* Money back from the platform is no part of a whole, so then the parts stand as bars. */}
+          {data.fees.some((f) => f.amount < 0) ? (
+            <BarList label="Biaya platform menurut jenis" format={rupiah}
+              rows={data.fees.map((f) => ({ key: f.type, name: FEE[f.type], value: f.amount, note: f.amount < 0 ? "pengurang biaya dari platform" : undefined }))} />
+          ) : <Donut label="Biaya platform menurut jenis" format={rupiah} parts={foldParts(data.fees.map((f) => ({ key: f.type, name: FEE[f.type], value: f.amount })))} center={{ value: rupiahShort(data.fees.reduce((sum, f) => sum + f.amount, 0)), note: "biaya platform" }} />}
         </ChartCard>
         <ChartCard title="Biaya lain menurut kategori" description={oneShop ? "Hanya biaya yang dicatat untuk toko di laporan ini." : "Dari catatan Anda di halaman Biaya."}
           action={<Button asChild size="sm" variant="outline"><Link to={link("biaya")}>Catat biaya</Link></Button>}
           empty={data.expenses.length ? null : "Belum ada biaya lain yang dicatat untuk periode ini. Catat di halaman Biaya."}
           table={{ head: ["Kategori", "Jumlah"], numeric: [1], rows: data.expenses.map((e) => [EXPENSE[e.category], rupiah(e.amount)]) }}>
-          <BarList label="Biaya lain menurut kategori" format={rupiah} rows={data.expenses.map((e) => ({ key: e.category, name: EXPENSE[e.category], value: e.amount }))} />
+          <Donut label="Biaya lain menurut kategori" format={rupiah} parts={data.expenses.map((e) => ({ key: e.category, name: EXPENSE[e.category], value: e.amount, slot: EXPENSE_SLOT[e.category] }))} center={{ value: rupiahShort(total.expenses), note: "biaya lain" }} />
         </ChartCard>
       </div>
 
+      <PriceParts data={data} />
       <Margins data={data} />
+      <Payouts data={data} />
       <Cash data={data} />
     </div>
+  )
+}
+
+/** The sales as a donut: what went to costs, and what is left. Only when the parts really add up to the sales. */
+export function WhereMoneyGoes({ data, costs }: { data: FinanceReport; costs?: CostsData }) {
+  const { total: t, coverage: c } = data
+  const has = known(data, costs)
+  const partCost = c.salesTotal > 0 && c.salesWithCost / c.salesTotal < COST_SHARE
+  const left = has.exact ? "Laba" : partCost ? "Sisa, modal belum lengkap" : "Perkiraan laba"
+  const parts = [
+    { key: "profit", name: left, value: t.profit, slot: 1 as const }, { key: "goods", name: "Modal barang", value: t.goods, slot: 2 as const },
+    { key: "fees", name: "Biaya platform", value: t.fees, slot: 3 as const }, { key: "expenses", name: "Biaya lain", value: t.expenses, slot: 4 as const },
+    { key: "refunds", name: "Pengembalian dana", value: t.refunds, slot: 5 as const }, { key: "discounts", name: "Voucher dan selisih harga", value: t.discounts, slot: 6 as const },
+  ]
+  const empty = t.sales <= 0 ? "Belum ada penjualan di periode ini." : !has.goods ? "Isi modal barang dulu di Biaya, supaya sisanya bisa dihitung."
+    : t.profit < 0 ? `Rugi ${rupiah(-t.profit)} di periode ini: biayanya lebih besar dari omzet.`
+    : parts.some((p) => p.value < 0) ? "Platform menambah uang di periode ini, jadi omzetnya tidak bisa dibagi seperti ini. Lihat rinciannya di Keuangan." : null
+  const shown = parts.filter((p) => p.value > 0)
+  return (
+    <ChartCard title="Ke mana omzet pergi" description={has.exact ? undefined : "Masih perkiraan, karena sebagian biaya belum pasti."} empty={empty}
+      table={{ head: ["Bagian", "Jumlah", "Bagian dari omzet"], numeric: [1, 2], rows: shown.map((p) => [p.name, rupiah(p.value), percent(p.value / t.sales)]) }}>
+      <Donut label="Ke mana omzet pergi" format={rupiah} parts={shown} center={{ value: rupiahShort(t.sales), note: "omzet" }} />
+    </ChartCard>
+  )
+}
+
+/** How much of every sale is goods and how much is left, for the products that sell most. */
+function PriceParts({ data }: { data: FinanceReport }) {
+  const rows = data.margins.slice(0, 8)
+  if (!rows.length) return null
+  return (
+    <ChartCard title="Isi harga jual tiap barang" description={`${number(rows.length)} SKU dengan omzet terbesar. Untung di sini belum dikurangi biaya platform dan biaya lain.`}
+      table={{ head: ["SKU", "Nama", "Modal", "Untung"], numeric: [2, 3], rows: rows.map((m) => [m.sku, m.name, rupiah(m.goods), rupiah(m.sales - m.goods)]) }}>
+      <ShareBars label="Isi harga jual tiap barang" format={rupiah} parts={[{ key: "goods", name: "Modal", slot: 2 }, { key: "left", name: "Untung", slot: 1 }]}
+        rows={rows.map((m) => ({ key: String(m.skuId), name: m.name, values: [m.goods, m.sales - m.goods], note: m.margin < 0 ? "Rugi" : `Untung ${percent(m.margin)}`, bad: m.margin < 0 }))} />
+    </ChartCard>
+  )
+}
+
+function Payouts({ data }: { data: FinanceReport }) {
+  const rows = data.cash.payouts.filter((p) => p.status !== "failed")
+  // Payouts come once in a while, so every column is a day with one, not a day of the calendar.
+  const dayOf = (iso: string) => new Date(Date.parse(iso) + 7 * 3_600_000).toISOString().slice(0, 10)
+  const days = [...new Set(rows.map((p) => dayOf(p.at)))].sort()
+  if (days.length < 2) return null
+  const sum = (day: string, status: string) => rows.reduce((total, p) => (p.status === status && dayOf(p.at) === day ? total + p.amount : total), 0)
+  const series = [{ key: "paid", label: "Sudah cair", slot: 1 as const, values: days.map((d) => sum(d, "paid")) }, { key: "processing", label: "Sedang diproses", slot: 2 as const, values: days.map((d) => sum(d, "processing")) }]
+  return (
+    <ChartCard title="Uang yang cair" description="Tiap batang adalah satu hari pencairan."
+      table={{ head: ["Hari", "Sudah cair", "Sedang diproses"], numeric: [1, 2], rows: days.map((d, i) => [dayLabel(d), ...series.map((s) => rupiah(s.values[i]!))]) }}>
+      <ColumnChart label="Uang yang cair per hari pencairan" x={days} xLabel={dayLabel} series={series} format={rupiah} axis={rupiahShort} />
+    </ChartCard>
   )
 }
 
@@ -294,7 +353,7 @@ function Cash({ data }: { data: FinanceReport }) {
           <CashFact name="Sedang diproses" note="menuju rekening">{rupiah(cash.processing)}</CashFact>
           <CashFact name="Belum cair" note="masih ditahan platform sekarang">{rupiah(cash.unsettled)}</CashFact>
         </dl>
-        <h3 className="border-t px-4 pt-3 pb-1 text-[13px] font-semibold text-[#3e475a]">Pencairan terbaru</h3>
+        <h3 className="border-t px-4 pt-3 pb-1 text-[13px] font-semibold text-soft-foreground">Pencairan terbaru</h3>
         {latest.length === 0 ? <p className="px-4 pb-4 text-[13px] text-muted-foreground">Belum ada pencairan di periode ini.</p> : (
           <ul className="divide-y">
             {latest.map((p) => (
@@ -316,7 +375,7 @@ function CashFact({ name, note, children }: { name: string; note: string; childr
 
 function Section({ title, description, action, children }: { title: string; description: ReactNode; action?: ReactNode; children: ReactNode }) {
   return (
-    <section aria-label={title} className="@container min-w-0 overflow-hidden rounded-lg border bg-background">
+    <section aria-label={title} className="@container min-w-0 overflow-hidden rounded-xl border bg-background">
       <div className="flex flex-wrap items-start gap-2 border-b px-4 py-3">
         <div className="min-w-0 flex-1 basis-56"><h2 className="font-semibold">{title}</h2><p className="mt-0.5 text-[13px] text-muted-foreground">{description}</p></div>
         {action}

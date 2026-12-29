@@ -8,7 +8,7 @@ This project is a small, self-hosted dashboard for one seller. Read this before 
 2. **Stock moves only through the ledger.** Change master stock only through `reconcileOrderStock` (in `src/domain/stock.ts`), `createSku` and `updateSku`. Every sale or restore must be a `stock_movements` row guarded by the unique key `(platform, shop_id, order_id, item_key, kind, seq)`, and every stock number set by the seller is a `stock_edits` row. Never write `skus.quantity` from anywhere else.
 3. **Writes go through the outbox.** Every call that changes a shop goes through `src/domain/outbox.ts`: one row, one stable `Idempotency-Key` (`omni-<uuid>`), kept for every automatic retry of that row (a seller's explicit retry of a failed row gets a new key, because the API replays the answer of a used one). One order may have only one unsettled shipment (`openOrderAction`). Retry only when `retrySafe` is true or the status is 429 or 503. `EXECUTION_OUTCOME_UNKNOWN` and transport failures become `unknown`, and the queue must never re-send them. Only a read-back check (`checkUnknown`) may resolve them, and a resend is an explicit new change with a new key.
 4. **Dry run is the default.** Nothing reaches a shop while `send_enabled` is off. Keep it that way for any new write.
-5. **Orders are read per shop.** Never build a combined order list across platforms or shops. Master stock and SKU mapping may share a page. A report never shows or adds up Shopee data together with other platforms (Shopee's terms, 6.2(b)(iii)); `parseScope` refuses it, and the days-left estimate of the shared stock counts one side at a time (`stockShops`). Other platforms may be added up.
+5. **Orders are read per shop.** Never build a combined order list across platforms or shops. Master stock and SKU mapping may share a page. A report never shows or adds up Shopee data together with other platforms (Shopee's terms, 6.2(b)(iii)); `parseScope` refuses it, and the days-left estimate of the shared stock counts one side at a time (`stockShops`). Other platforms may be added up. "Semua toko" on the home and report pages therefore shows separate blocks (`sidesOf` in `web/src/lib/report-scope.ts`), each with its own request, heading, totals and charts; keep it that way for anything new on those pages.
 6. **Webhooks only speed things up.** The handler re-reads the order from the API and applies it with `recordOrder`; the catch-up in `syncOrders` must still find any missed order without a webhook. Keep the cursor-after-success rule and the 14-day windows.
 7. **Secrets stay server-side.** Never render `CUAN_API_KEY`, the webhook secret, or an `Authorization` header into a page, a log line, or the activity log. Log codes and counts, not payloads or buyer data.
 8. **Labels are streamed, never stored.** Do not write label bytes to disk or the database.
@@ -39,6 +39,8 @@ This project is a small, self-hosted dashboard for one seller. Read this before 
 | `src/web/messages.ts` | Plain explanations for error codes and outcomes |
 | `web/src/pages/` | One React file per page |
 | `web/src/components/` | `ui` (shadcn/ui), `shared` (used by every page), and one folder per area |
+| `web/src/lib/report-scope.ts` | The shop choice of the home and report pages, and which shops may be added up |
+| `web/src/index.css` | The colours: states (`ok`, `warn`, `bad`, `info`) and charts (`--chart-1` to `--chart-7`). Use these names, not hex values |
 | `test/` | `node:test` suites; `helpers.ts` builds an in-memory harness |
 
 ## Rules for figures
@@ -47,7 +49,7 @@ This project is a small, self-hosted dashboard for one seller. Read this before 
 - Days are WIB. Amounts in another currency are counted, not added.
 - `null` means not known and is never shown as 0. Say what is missing (`quality`, `coverage`).
 - The platform's own fees win over the seller's percentage. A profit that rests on a percentage or on missing costs is labelled as an estimate.
-- Charts are our own SVG in `web/src/components/charts`. A shop keeps its colour whatever the filter.
+- Charts are our own SVG in `web/src/components/charts`. A shop keeps its colour whatever the filter. A donut only shows parts that really add up to its total; more than seven parts go through `foldParts`.
 
 ## Checks before you finish
 

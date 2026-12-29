@@ -41,7 +41,7 @@ export function RupiahInput(props: React.ComponentProps<typeof InputGroupInput>)
 /** One of the three parts of the cost page. */
 export function CostSection({ id, title, description, children }: { id: string; title: string; description: ReactNode; children: ReactNode }) {
   return (
-    <section aria-labelledby={id} className="@container min-w-0 overflow-hidden rounded-lg border bg-background">
+    <section aria-labelledby={id} className="@container min-w-0 overflow-hidden rounded-xl border bg-background">
       <div className="border-b px-4 py-3">
         <h2 id={id} className="font-semibold">{title}</h2>
         <div className="mt-0.5 text-[13px] text-muted-foreground">{description}</div>

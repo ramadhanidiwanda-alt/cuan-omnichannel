@@ -42,13 +42,13 @@ export function Donut({ label, parts, format, center }: DonutProps) {
           </div>
         ) : null}
       </div>
-      <ul className="min-w-0 flex-1 basis-52 divide-y text-[13px]">
+      <ul className="min-w-0 flex-1 basis-52 text-sm">
         {parts.map((p) => (
-          <li key={p.key} className={cn("flex items-center gap-2 px-1 py-1.5", on === p.key && "bg-secondary")} onPointerEnter={() => setOn(p.key)} onPointerLeave={() => setOn(null)}>
+          <li key={p.key} className={cn("flex items-center gap-2 rounded-md px-1.5 py-1.5", on === p.key && "bg-secondary")} onPointerEnter={() => setOn(p.key)} onPointerLeave={() => setOn(null)}>
             <span aria-hidden style={{ background: slotColor(p.slot) }} className="size-2.5 shrink-0 rounded-[3px]" />
             <span className="line-clamp-2 min-w-0 flex-1 break-words" title={p.name}>{p.name}</span>
             <span className="shrink-0 font-semibold tabular-nums">{format(p.value)}</span>
-            <span className="w-12 shrink-0 text-right text-muted-foreground tabular-nums">{share(p.value)}</span>
+            <span className="w-12 shrink-0 text-right text-[13px] text-muted-foreground tabular-nums">{share(p.value)}</span>
           </li>
         ))}
       </ul>

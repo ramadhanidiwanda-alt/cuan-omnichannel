@@ -11,7 +11,7 @@ import { ago } from "@/lib/format"
 
 export function LoadingRows({ rows = 6 }: { rows?: number }) {
   return (
-    <div className="space-y-2 p-4 md:p-5" role="status" aria-label="Sedang memuat">
+    <div className="space-y-2 px-4 pt-3 pb-4 md:px-8" role="status" aria-label="Sedang memuat">
       {Array.from({ length: rows }, (_, i) => <Skeleton key={i} className="h-12 w-full" />)}
     </div>
   )
@@ -20,7 +20,7 @@ export function LoadingRows({ rows = 6 }: { rows?: number }) {
 /** A failed read. Never shown as empty data. */
 export function LoadError({ error, retry, title = "Data belum bisa dimuat" }: { error: { message: string }; retry?: () => void; title?: string }) {
   return (
-    <Alert variant="destructive" className="rounded-none border-0 border-b bg-[#fce9e7] px-4 md:px-5">
+    <Alert variant="destructive" className="rounded-none border-0 border-b bg-bad-soft px-4 md:px-8">
       <AlertTriangleIcon />
       <AlertTitle>{title}</AlertTitle>
       <AlertDescription>
@@ -49,7 +49,7 @@ export function SyncButton({ sync, onSync, pending }: { sync: SyncState; onSync:
   const running = pending || sync.state === "running"
   return (
     <div className="flex items-center gap-2 text-xs text-muted-foreground">
-      <span className="max-w-22 leading-tight sm:max-w-none">{running ? "Sedang memuat…" : sync.lastOkAt ? `Dimuat ${ago(sync.lastOkAt)}` : "Belum pernah dimuat"}</span>
+      <span className="leading-tight whitespace-nowrap">{running ? "Sedang memuat…" : sync.lastOkAt ? `Dimuat ${ago(sync.lastOkAt)}` : "Belum pernah dimuat"}</span>
       <Button variant="outline" aria-label="Muat ulang" onClick={onSync} disabled={running}>
         {running ? <Spinner /> : <RefreshCwIcon />} <span className="hidden sm:inline">Muat ulang</span>
       </Button>

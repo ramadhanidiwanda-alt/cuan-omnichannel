@@ -13,7 +13,7 @@ export function StockTable({ skus, limit, sendOn, shopLabel, active, onOpen }: {
     <Table className="table-fixed text-[13.5px]">
       <TableHeader>
         <TableRow>
-          <TableHead className={cn(HEAD, "pl-4 md:pl-5 @xl:w-44")}>SKU</TableHead>
+          <TableHead className={cn(HEAD, "pl-4 @xl:w-44")}>SKU</TableHead>
           <TableHead className={cn(HEAD, "hidden w-15 text-right @3xl:table-cell")}>Stok</TableHead>
           <TableHead className={cn(HEAD, "hidden w-21 text-right @3xl:table-cell")}>Cadangan</TableHead>
           <TableHead className={cn(HEAD, "w-26 pr-4 text-right")}>Dijual</TableHead>
@@ -23,11 +23,11 @@ export function StockTable({ skus, limit, sendOn, shopLabel, active, onOpen }: {
       <TableBody>
         {skus.map((s) => (
           <TableRow key={s.id} className={rowClass(s.id === active)}>
-            <TableCell className={cn(CELL, "pl-4 md:pl-5")}>
+            <TableCell className={cn(CELL, "pl-4")}>
               <button type="button" aria-current={s.id === active ? "true" : undefined} className={cn(ROW_HIT, "font-mono text-[12.5px] tracking-tight break-all")} onClick={() => onOpen(s.id)}>{s.sku}</button>
               <span className="block text-xs break-words text-muted-foreground">{s.name}</span>
               <span className="block text-xs text-muted-foreground tabular-nums @3xl:hidden">Stok {number(s.quantity)}, cadangan {number(s.buffer)}</span>
-              {s.channels.length ? null : <span className="text-xs font-medium text-[#7f4500] @xl:hidden">Belum dipasangkan</span>}
+              {s.channels.length ? null : <span className="text-xs font-medium text-warn @xl:hidden">Belum dipasangkan</span>}
               <span className="flex flex-wrap gap-1 pt-1 empty:hidden @xl:hidden">
                 {s.channels.some((c) => c.status === "failed") ? <ToneBadge tone="bad">Gagal dikirim</ToneBadge> : null}
                 {s.channels.some((c) => c.status === "unknown") ? <ToneBadge tone="warn">Belum pasti</ToneBadge> : null}
@@ -50,7 +50,7 @@ export function StockTable({ skus, limit, sendOn, shopLabel, active, onOpen }: {
                     </li>
                   ))}
                 </ul>
-              ) : <span className="text-[13px] font-medium text-[#7f4500]">Belum dipasangkan</span>}
+              ) : <span className="text-[13px] font-medium text-warn">Belum dipasangkan</span>}
             </TableCell>
           </TableRow>
         ))}

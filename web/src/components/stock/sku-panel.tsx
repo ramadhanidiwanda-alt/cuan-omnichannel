@@ -76,8 +76,8 @@ export function SkuPanel({ row, sendOn, shopLabel }: { row: SkuRow; sendOn: bool
           </div>
         </div>
         {moved ? (
-          <Alert className="border-0 bg-[#ffefd0]">
-            <AlertDescription className="text-[#5a3000]">
+          <Alert className="border-0 bg-warn-soft">
+            <AlertDescription className="text-warn">
               Stok berubah menjadi {number(row.quantity)} sejak Anda mulai mengubah, misalnya karena ada pesanan.
               <Button type="button" size="sm" variant="outline" className="mt-2 block text-foreground" onClick={reload}>Pakai angka terbaru</Button>
             </AlertDescription>

@@ -1,14 +1,19 @@
-import type { ReactNode } from "react"
+import { useState, type ReactNode } from "react"
 import { CheckCircle2Icon, ChevronRightIcon } from "lucide-react"
 import { Link } from "react-router"
 
-import { ChartCard, Donut, LineChart, StatTile, type Series } from "@/components/charts"
+import { ChartCard, Donut, LineChart, Radar, Radial, StatTile, type Series } from "@/components/charts"
+import { WhereMoneyGoes } from "@/components/reports/finance"
+import { Part } from "@/components/reports/part"
+import { productShares } from "@/components/reports/products"
 import { shopParts, useKnownShops } from "@/components/reports/shops"
-import { changeRatio, isKnownDay, QualityNote, ReportGrid, ReportState, SalesNote, TileGrid, useTabLink } from "@/components/reports/parts"
+import { changeRatio, isKnownDay, QualityNote, ReportState, SalesNote, TileGrid, useTabLink } from "@/components/reports/parts"
 import { ToneBadge, type Tone } from "@/components/shared/badges"
+import { Segments } from "@/components/shared/controls"
 import { dayLabel, dayLabelLong, number, percent, rupiah, rupiahShort } from "@/lib/format"
-import { COST_SHARE, type OverviewReport } from "@/lib/reports"
+import { COST_SHARE, type FinanceReport, type OperationsReport, type OverviewReport, type SalesReport } from "@/lib/reports"
 import { useReport } from "@/lib/use-report"
+import { cn } from "@/lib/utils"
 
 type Kind = OverviewReport["attention"][number]["kind"]
 
@@ -40,20 +45,108 @@ function Attention({ items }: { items: OverviewReport["attention"] }) {
             )
           })}
         </ul>
-      ) : <p className="flex items-center gap-2 text-[13px]"><CheckCircle2Icon aria-hidden className="size-4 text-[#145c34]" /> Tidak ada yang mendesak saat ini.</p>}
+      ) : <p className="flex items-center gap-2 text-[13px]"><CheckCircle2Icon aria-hidden className="size-4 text-ok" /> Tidak ada yang mendesak saat ini.</p>}
     </ChartCard>
   )
 }
 
-function Overview({ data }: { data: OverviewReport }) {
+const WEEKDAYS = ["Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min"]
+const weekdayOf = (date: string) => (new Date(`${date}T00:00:00Z`).getUTCDay() + 6) % 7
+
+/** Average orders per weekday over the known days; null for a weekday without one. */
+function perWeekday(days: OverviewReport["days"], known: (date: string) => boolean): Array<number | null> {
+  return WEEKDAYS.map((_, w) => {
+    const own = days.filter((d) => weekdayOf(d.date) === w && known(d.date))
+    return own.length ? own.reduce((sum, d) => sum + d.orders, 0) / own.length : null
+  })
+}
+
+/** Running total. Stops being known at the first unknown day, because a gap makes every later sum too low. */
+function runningTotal(values: Array<number | null>): Array<number | null> {
+  let sum: number | null = 0
+  return values.map((v) => (sum = v === null || sum === null ? null : sum + v))
+}
+
+const oneDecimal = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 1 })
+const signed = (value: number) => `${value > 0 ? "+" : ""}${rupiah(value)}`
+
+function Effect({ name, note, value }: { name: string; note?: string; value: number }) {
+  return (
+    <li className="flex items-start justify-between gap-3 py-2.5 text-sm">
+      <span className="min-w-0"><span className="line-clamp-2 break-words">{name}</span>{note ? <span className="block text-[13px] text-muted-foreground">{note}</span> : null}</span>
+      <span className={cn("shrink-0 font-semibold tabular-nums", value < 0 ? "text-bad" : value > 0 ? "text-ok" : "text-muted-foreground")}>{signed(value)}</span>
+    </li>
+  )
+}
+
+/** Splits the change of the sales into more orders and larger orders, and names the products behind it. Both parts add up to the change. */
+function Why({ data, sales }: { data: OverviewReport; sales: SalesReport | undefined }) {
+  const { sales: money, orders } = data
+  const title = "Kenapa omzet berubah"
+  if (money.before === null || orders.before === null || orders.before === 0 || orders.value === 0) {
+    return <ChartCard title={title} empty="Belum ada periode sebelumnya yang datanya lengkap untuk dibandingkan."><span /></ChartCard>
+  }
+  const change = money.value - money.before
+  const [now, before] = [money.value / orders.value, money.before / orders.before]
+  const products = (sales?.products ?? []).filter((p) => p.salesBefore !== null && p.sales !== p.salesBefore)
+    .map((p, i) => ({ key: `${p.skuId ?? p.sku ?? p.name}|${i}`, name: p.name, value: p.sales - p.salesBefore! })).sort((a, b) => Math.abs(b.value) - Math.abs(a.value)).slice(0, 4)
+  return (
+    <ChartCard title={change === 0 ? "Omzet sama dengan sebelumnya" : `Kenapa omzet ${change > 0 ? "naik" : "turun"} ${rupiah(Math.abs(change))}`}>
+      <ul className="divide-y border-y">
+        <Effect name="Jumlah pesanan" note={`${number(orders.before)} menjadi ${number(orders.value)} pesanan`} value={(orders.value - orders.before) * before} />
+        <Effect name="Nilai per pesanan" note={`${rupiah(before)} menjadi ${rupiah(now)}`} value={(now - before) * orders.value} />
+      </ul>
+      {products.length ? <>
+        <h3 className="mt-4 text-sm font-semibold">Barang yang paling berpengaruh</h3>
+        <p className="text-[13px] text-muted-foreground">Dari barang yang terjual di periode ini.</p>
+        <ul className="mt-1 divide-y">{products.map((p) => <Effect key={p.key} name={p.name} value={p.value} />)}</ul>
+      </> : null}
+    </ChartCard>
+  )
+}
+
+function ProductShare({ data }: { data: SalesReport }) {
+  const { parts } = productShares(data)
+  const total = data.days.reduce((sum, d) => sum + d.sales, 0)
+  return (
+    <ChartCard title="Porsi omzet per barang" empty={parts.length ? null : "Belum ada penjualan di periode ini."}
+      table={{ head: ["Barang", "Omzet", "Bagian"], numeric: [1, 2], rows: parts.map((p) => [p.name, rupiah(p.value), percent(total ? p.value / total : 0)]) }}>
+      <Donut label="Omzet per barang" parts={parts} format={rupiah} center={{ value: rupiahShort(total), note: "total omzet" }} />
+    </ChartCard>
+  )
+}
+
+function OnTime({ data }: { data: OperationsReport }) {
+  const { onTime, late, unknown } = data.onTime
+  const measured = onTime + late
+  return (
+    <ChartCard title="Kirim tepat waktu" description={measured ? `${number(measured)} pesanan yang waktu kirimnya terukur` : undefined}
+      empty={measured ? null : "Belum ada pesanan yang waktu kirimnya terukur di periode ini."}>
+      <Radial label="Kirim tepat waktu" value={measured ? onTime / measured : null} note="tepat waktu" />
+      <dl className="mt-4 divide-y border-t text-sm">
+        {([["Terlambat", `${number(late)} pesanan`], ...(unknown ? [["Belum diketahui", `${number(unknown)} pesanan`]] : []), ["Retur", data.returns.available ? `${number(data.returns.count)} retur` : "Belum tersedia"]] as Array<[string, string]>).map(([name, value]) => (
+          <div key={name} className="flex justify-between gap-3 py-2"><dt className="text-muted-foreground">{name}</dt><dd className="font-semibold">{value}</dd></div>
+        ))}
+      </dl>
+    </ChartCard>
+  )
+}
+
+function Overview({ data, query, half }: { data: OverviewReport; query: string; half?: boolean }) {
   const tab = useTabLink()
   const all = useKnownShops(data.shops)
+  const [running, setRunning] = useState(false)
+  const salesReport = useReport<SalesReport>("sales", query)
+  const finance = useReport<FinanceReport>("finance", query)
+  const operations = useReport<OperationsReport>("operations", query)
   const { sales, orders, average, profit, quality } = data
   const compared = sales.before !== null
+  const course = running ? runningTotal : (values: Array<number | null>) => values
   const series: Series[] = [
-    { key: "now", label: "Periode ini", slot: 1, values: data.days.map((d) => (isKnownDay(d.date, quality) ? d.sales : null)) },
-    ...(compared ? [{ key: "before", label: "Periode sebelumnya", slot: 1 as const, muted: true, values: data.days.map((_, i) => data.previousDays[i]?.sales ?? null) }] : []),
+    { key: "now", label: "Periode ini", slot: 1, values: course(data.days.map((d) => (isKnownDay(d.date, quality) ? d.sales : null))) },
+    ...(compared ? [{ key: "before", label: "Periode sebelumnya", slot: 1 as const, muted: true, values: course(data.days.map((_, i) => data.previousDays[i]?.sales ?? null)) }] : []),
   ]
+  const weekdays = perWeekday(data.days, (date) => isKnownDay(date, quality))
   const parts = shopParts(data.shops, all)
   const cost = <Link to={tab("biaya")}>Isi di Biaya</Link>
   const partCost = profit.value !== null && profit.costShare !== null && profit.costShare < COST_SHARE
@@ -63,9 +156,9 @@ function Overview({ data }: { data: OverviewReport }) {
     : partCost ? <>Modal baru diketahui untuk {percent(profit.costShare ?? 0)} penjualan, jadi laba sebenarnya lebih kecil.{leftOut} {cost}</>
     : profit.estimated ? <>Perkiraan, karena sebagian biaya atau modal belum pasti.{leftOut} {cost}</> : leftOut ? <>Setelah modal, biaya toko dan retur.{leftOut}</> : "Setelah modal, biaya toko, retur dan pengeluaran"
   return (
-    <>
+    <div className="space-y-5">
       <QualityNote quality={quality} from={data.period.from} />
-      <TileGrid>
+      <TileGrid className={half ? "xl:grid-cols-2" : undefined}>
         <StatTile label="Omzet" value={rupiah(sales.value)} change={{ ratio: changeRatio(sales.value, sales.before), upIsGood: true }} href={tab("penjualan")} />
         <StatTile label="Pesanan" value={number(orders.value)} change={{ ratio: changeRatio(orders.value, orders.before), upIsGood: true }} note={`${number(data.units.value)} barang`} href={tab("penjualan")} />
         <StatTile label={partCost ? "Laba (modal belum lengkap)" : (profit.estimated || leftOut) && profit.value !== null ? "Laba (perkiraan)" : "Laba"} value={profit.value === null ? "Belum diketahui" : rupiah(profit.value)}
@@ -74,11 +167,12 @@ function Overview({ data }: { data: OverviewReport }) {
           change={average.value === null ? null : { ratio: changeRatio(average.value, average.before), upIsGood: true }} />
       </TileGrid>
       <SalesNote />
-      <ReportGrid>
+      <div className={cn("grid gap-5 *:min-w-0", !half && "lg:grid-cols-3")}>
         <ChartCard
-          className="lg:col-span-2" title="Omzet per hari"
+          className={half ? undefined : "lg:col-span-2"} title={running ? "Omzet terkumpul" : "Omzet per hari"}
           description={compared ? `Dibandingkan dengan ${dayLabelLong(data.previous.from)} sampai ${dayLabelLong(data.previous.to)}` : "Periode sebelumnya belum punya data lengkap, jadi belum dibandingkan."}
           empty={sales.value === 0 && !sales.before ? "Belum ada penjualan di periode ini." : null}
+          action={<Segments label="Cara menghitung omzet" value={running ? "total" : "day"} onChange={(v) => setRunning(v === "total")} options={[{ value: "day", label: "Per hari" }, { value: "total", label: "Terkumpul" }]} />}
           table={{
             head: ["Tanggal", "Omzet", "Pesanan", ...(compared ? ["Tanggal sebelumnya", "Omzet sebelumnya"] : [])], numeric: [1, 2, 4],
             rows: data.days.map((d, i) => {
@@ -88,20 +182,35 @@ function Overview({ data }: { data: OverviewReport }) {
             }),
           }}
         >
-          <LineChart label="Omzet per hari" x={data.days.map((d) => d.date)} xLabel={dayLabel} series={series} format={rupiah} axis={rupiahShort} height={250} />
+          <LineChart label={running ? "Omzet terkumpul" : "Omzet per hari"} x={data.days.map((d) => d.date)} xLabel={dayLabel} series={series} format={rupiah} axis={rupiahShort} height={half ? 220 : 290} />
         </ChartCard>
+        <Why data={data} sales={salesReport.data} />
+      </div>
+      <div className={cn("grid gap-5 *:min-w-0", !half && "lg:grid-cols-2")}>
+        <Part title="Porsi omzet per barang" query={salesReport}>{(d) => <ProductShare data={d} />}</Part>
+        <Part title="Ke mana omzet pergi" query={finance}>{(d) => <WhereMoneyGoes data={d} />}</Part>
         {data.shops.filter((s) => s.sales > 0).length > 1 ? (
-          <ChartCard title="Omzet per toko" table={{ head: ["Toko", "Omzet", "Bagian", "Pesanan"], numeric: [1, 2, 3], rows: data.shops.map((s) => [all.label(s), rupiah(s.sales), percent(sales.value ? s.sales / sales.value : 0), number(s.orders)]) }}>
-            <Donut label="Omzet per toko" parts={parts} format={rupiah} center={{ value: rupiahShort(sales.value), note: "omzet" }} />
+          <ChartCard title="Omzet per toko" className={half ? undefined : "lg:col-span-2"} table={{ head: ["Toko", "Omzet", "Bagian", "Pesanan"], numeric: [1, 2, 3], rows: data.shops.map((s) => [all.label(s), rupiah(s.sales), percent(sales.value ? s.sales / sales.value : 0), number(s.orders)]) }}>
+            <div className="max-w-2xl"><Donut label="Omzet per toko" parts={parts} format={rupiah} center={{ value: rupiahShort(sales.value), note: "total omzet" }} /></div>
           </ChartCard>
         ) : null}
+      </div>
+      <div className={cn("grid gap-5 *:min-w-0", !half && "lg:grid-cols-2 xl:grid-cols-3")}>
+        <ChartCard title="Hari paling ramai" description="Rata-rata pesanan per hari" empty={data.period.days < 7 ? "Pilih periode paling sedikit 7 hari." : orders.value === 0 ? "Belum ada pesanan di periode ini." : null}
+          table={{ head: ["Hari", "Rata-rata pesanan"], numeric: [1], rows: WEEKDAYS.map((w, i) => [w, weekdays[i] == null ? "Belum diketahui" : oneDecimal.format(weekdays[i])]) }}>
+          <Radar label="Rata-rata pesanan per hari" axes={WEEKDAYS} format={(v) => `${oneDecimal.format(v)} pesanan`} series={[
+            { key: "now", label: "Periode ini", slot: 1, values: weekdays },
+            ...(orders.before !== null ? [{ key: "before", label: "Sebelumnya", slot: 1 as const, muted: true, values: perWeekday(data.previousDays, () => true) }] : []),
+          ]} />
+        </ChartCard>
+        <Part title="Kirim tepat waktu" query={operations}>{(d) => <OnTime data={d} />}</Part>
         <Attention items={data.attention} />
-      </ReportGrid>
-    </>
+      </div>
+    </div>
   )
 }
 
-export function OverviewTab({ query }: { query: string }) {
+export function OverviewTab({ query, half }: { query: string; half?: boolean }) {
   const report = useReport<OverviewReport>("overview", query)
-  return <ReportState query={report}>{(data) => <Overview data={data} />}</ReportState>
+  return <ReportState query={report}>{(data) => <Overview data={data} query={query} half={half} />}</ReportState>
 }

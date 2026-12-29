@@ -12,7 +12,17 @@
     --font-heading: var(--font-sans);
     --font-sans: 'Geist Variable', sans-serif;
     --font-mono: 'Geist Mono Variable', ui-monospace, monospace;
-    --color-panel: #fafbfc;
+    /* States. Reserved: a chart series never uses these to tell two things apart. */
+    --color-ok: var(--ok);
+    --color-ok-soft: var(--ok-soft);
+    --color-warn: var(--warn);
+    --color-warn-soft: var(--warn-soft);
+    --color-bad: var(--bad);
+    --color-bad-soft: var(--bad-soft);
+    --color-info: var(--info);
+    --color-info-soft: var(--info-soft);
+    --color-selected: var(--selected);
+    --color-soft-foreground: var(--soft-foreground);
     --color-sidebar-ring: var(--sidebar-ring);
     --color-sidebar-border: var(--sidebar-border);
     --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -55,37 +65,52 @@
 
 :root {
     --background: #ffffff;
-    --foreground: #141b2a;
+    --foreground: #17201b;
     --card: #ffffff;
-    --card-foreground: #141b2a;
+    --card-foreground: #17201b;
     --popover: #ffffff;
-    --popover-foreground: #141b2a;
-    --primary: #1f49d6;
+    --popover-foreground: #17201b;
+    --primary: #0b6b4a;
     --primary-foreground: #ffffff;
-    --secondary: #eceff4;
-    --secondary-foreground: #141b2a;
-    --muted: #f4f6f9;
-    --muted-foreground: #566074;
-    --accent: #eceff4;
-    --accent-foreground: #141b2a;
-    --destructive: #b3261e;
-    --border: #dfe3ea;
-    --input: #b9c1cf;
-    --ring: #1f49d6;
-    --chart-1: #257de0;
-    --chart-2: #f47230;
-    --chart-3: #00b894;
-    --chart-4: #f2a600;
-    --chart-5: #ee7fac;
-    --radius: 0.375rem;
-    --sidebar: #0e1524;
-    --sidebar-foreground: #c5cddd;
-    --sidebar-primary: #1f49d6;
+    --secondary: #eef2ef;
+    --secondary-foreground: #17201b;
+    --muted: #f3f6f4;
+    --muted-foreground: #59635d;
+    --soft-foreground: #3b453f;
+    --accent: #eef2ef;
+    --accent-foreground: #17201b;
+    --selected: #e5f2ec;
+    --destructive: #b92d1c;
+    --border: #e6eae7;
+    --input: #c3cbc6;
+    --ring: #0b6b4a;
+    --ok: #0b6b4a;
+    --ok-soft: #e5f2ec;
+    --warn: #7a4a00;
+    --warn-soft: #fdf1d9;
+    --bad: #b92d1c;
+    --bad-soft: #fcebe8;
+    --info: #24508a;
+    --info-soft: #e9f0f9;
+    /* Checked together for colour blindness and contrast on white. Keep the order. */
+    --chart-1: #0b7a55;
+    --chart-2: #e0892b;
+    --chart-3: #3b78c9;
+    --chart-4: #c4567e;
+    --chart-5: #7a9a1e;
+    --chart-6: #7b5cc4;
+    --chart-7: #2ba3a8;
+    --chart-rest: #b7c2bb;
+    --chart-soft: #bfd9cd;
+    --radius: 0.625rem;
+    --sidebar: #f7f9f7;
+    --sidebar-foreground: #3b453f;
+    --sidebar-primary: #0b6b4a;
     --sidebar-primary-foreground: #ffffff;
-    --sidebar-accent: #24304a;
-    --sidebar-accent-foreground: #ffffff;
-    --sidebar-border: #2b374f;
-    --sidebar-ring: #8fa8ff;
+    --sidebar-accent: #e5f2ec;
+    --sidebar-accent-foreground: #084f37;
+    --sidebar-border: #e6eae7;
+    --sidebar-ring: #0b6b4a;
 }
 
 @layer base {

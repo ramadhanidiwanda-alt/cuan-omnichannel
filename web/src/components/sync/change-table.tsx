@@ -18,7 +18,7 @@ export function ChangeTable({ rows, total, emptyTitle, sendOn, shopLabel, active
         <Table className="table-fixed text-[13.5px]">
           <TableHeader>
             <TableRow>
-              <TableHead className={cn(HEAD, "pl-4 md:pl-5")}>Perubahan</TableHead>
+              <TableHead className={cn(HEAD, "pl-4")}>Perubahan</TableHead>
               <TableHead className={cn(HEAD, "hidden w-34 @2xl:table-cell")}>Toko</TableHead>
               <TableHead className={cn(HEAD, "hidden w-36 @2xl:table-cell")}>Waktu</TableHead>
               <TableHead className={cn(HEAD, "w-30")}>Keadaan</TableHead>
@@ -27,7 +27,7 @@ export function ChangeTable({ rows, total, emptyTitle, sendOn, shopLabel, active
           <TableBody>
             {rows.map((row) => (
               <TableRow key={row.id} className={rowClass(row.id === active)}>
-                <TableCell className={cn(CELL, "pl-4 md:pl-5")}>
+                <TableCell className={cn(CELL, "pl-4")}>
                   <button type="button" aria-current={row.id === active ? "true" : undefined} className={cn(ROW_HIT, "font-medium break-words")} onClick={() => onOpen(row.id)}>{row.summary}</button>
                   <span className="block text-xs text-muted-foreground">{KIND[row.kind]}<span className="@2xl:hidden"> · {shopLabel(row)} · {time(row.updatedAt)}</span></span>
                 </TableCell>
