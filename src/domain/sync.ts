@@ -1,5 +1,5 @@
 import { all, getSetting, one, run, setSetting, transaction, type Db } from '../db.ts';
-import { CuanApiError } from '../cuan/api.ts';
+import { CuanApiError, CuanTransportError, isShopWide } from '../cuan/api.ts';
 import type { Capability, Order, OrderSummary, Platform, Shop, WebhookEventType } from '../cuan/types.ts';
 import type { Ctx } from './context.ts';
 import { logActivity, nowIso, platformLabel } from './context.ts';
@@ -9,6 +9,14 @@ import { enqueueStockForSku } from './outbox.ts';
 const WINDOW_MS = 14 * 24 * 3600 * 1000; // API allows at most 15 days per order query
 const OVERLAP_MS = 5 * 60 * 1000;        // re-read a little before the last cursor
 const MAX_PAGES = 500;
+const DAY_MS = 24 * 3600 * 1000;
+export const MAX_TRIES = 3;       // runs that ask for one order the platform cannot answer, before they go on without it
+const MIN_FAILING_MS = 5 * 60 * 1000; // and for at least this long, so quick reloads during a short outage do not count
+const MAX_FAILED = 20;            // failed reads after which a run stops asking
+const MAX_RETRIES = 10;           // skipped orders tried again per run
+const RETRY_BUDGET_MS = 30_000;   // and the time after which no new retry starts
+const KEEP_UNREAD_MS = 30 * DAY_MS;
+const GIVE_UP_TRIES = 100;        // so an order is not given up right after the server was off for a month
 export const WEBHOOK_EVENTS: WebhookEventType[] = ['order.created', 'order.updated', 'order.cancelled'];
 
 export type SyncOutcome = 'ok' | 'failed' | 'busy' | 'disabled';
@@ -130,7 +138,8 @@ export function webhookSecret(db: Db): string | null {
  * Catch-up for one shop. The first run is a baseline: existing orders (last 14 days) are recorded
  * and never move stock. Later runs read from the last cursor minus an overlap, in windows of at
  * most 14 days, so missed webhooks are found without any event. The cursor moves only after every
- * page and every detail was read, and the whole run commits in one transaction.
+ * page and every detail was read, and the whole run commits in one transaction. One order that stays unreadable does not
+ * hold back the others: it is kept in `unread_orders`, shown to the seller, and tried again in every run.
  */
 export async function syncOrders(ctx: Ctx, platform: Platform, shopId: string): Promise<SyncOutcome> {
   if (!shopCaps(ctx.db, platform, shopId).has('orders')) return 'disabled';
@@ -160,10 +169,24 @@ export async function syncOrders(ctx: Ctx, platform: Platform, shopId: string): 
     }
 
     const details: Order[] = [];
-    for (const summary of summaries.values()) {
-      if (baselineDone && isUnchanged(db, platform, shopId, summary)) continue;
-      details.push(await ctx.api.getOrder(platform, shopId, summary.orderId));
+    const skipped: OrderSummary[] = [];
+    // The run goes on after a failed order, so that several bad ones are counted together and not one after another.
+    let failure: unknown = null;
+    let failed = 0;
+    for (const summary of [...summaries.values()].filter((s) => !baselineDone || !isUnchanged(db, platform, shopId, s))) {
+      try {
+        details.push(await ctx.api.getOrder(platform, shopId, summary.orderId));
+      } catch (error) {
+        if (isShopWide(error)) throw error;
+        if (noteUnread(ctx, platform, shopId, summary.orderId, error, summary)) {
+          skipped.push(summary);
+          continue;
+        }
+        failure ??= error;
+        if (++failed >= MAX_FAILED || error instanceof CuanTransportError) break; // a timeout takes a minute
+      }
     }
+    if (failure !== null) throw failure;
 
     let changed = 0;
     transaction(db, () => {
@@ -171,6 +194,7 @@ export async function syncOrders(ctx: Ctx, platform: Platform, shopId: string): 
         recordOrder(ctx, platform, shopId, order, !baselineDone);
         changed++;
       }
+      for (const summary of skipped) skipOrder(ctx, platform, shopId, summary, !baselineDone);
       if (!baselineDone) {
         setSetting(db, baselineKey, '1');
         setSetting(db, `baseline_at:${platform}:${shopId}`, new Date(nowMs).toISOString());
@@ -182,7 +206,87 @@ export async function syncOrders(ctx: Ctx, platform: Platform, shopId: string): 
     } else if (changed > 0) {
       logActivity(ctx, 'info', `Sinkron pesanan ${platformLabel(platform)} (${shopId}): ${changed} pesanan diperbarui.`);
     }
+    await retryUnread(ctx, platform, shopId, new Set(summaries.keys()));
   });
+}
+
+/** Skipped orders of a shop, the one tried longest ago first. */
+export function unreadOrders(db: Db, platform: Platform, shopId: string): string[] {
+  return all<{ order_id: string }>(db, `SELECT order_id FROM unread_orders WHERE platform = ? AND shop_id = ? AND skipped = '1'
+    ORDER BY tried_at, order_id`, platform, shopId).map((r) => r.order_id);
+}
+
+/**
+ * Counts a failed read of one order, and says whether the run may go on without it. Only ORDER_NOT_FOUND is a definite answer about
+ * the order. The API marks every failed read of a platform as repeatable, so any other failure counts as lasting after some runs.
+ */
+function noteUnread(ctx: Ctx, platform: Platform, shopId: string, orderId: string, error: unknown, listed: OrderSummary | null): boolean {
+  const now = nowIso(ctx);
+  const code = error instanceof CuanApiError ? error.code : 'NETWORK';
+  run(ctx.db, `INSERT INTO unread_orders (platform, shop_id, order_id, tries, error_code, source_updated_at, failing_since, tried_at, listed_at)
+    VALUES (?, ?, ?, 0, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`, platform, shopId, orderId, code, listed?.updatedAt ?? null, now, now, now);
+  if (listed) {
+    run(ctx.db, 'UPDATE unread_orders SET source_updated_at = ?, listed_at = ? WHERE platform = ? AND shop_id = ? AND order_id = ?',
+      listed.updatedAt, now, platform, shopId, orderId);
+  }
+  const row = all<{ tries: number; skipped: string; failing_since: string }>(ctx.db, `UPDATE unread_orders SET tries = tries + 1, error_code = ?, tried_at = ?
+    WHERE platform = ? AND shop_id = ? AND order_id = ? RETURNING tries, skipped, failing_since`, code, now, platform, shopId, orderId)[0]!;
+  return code === 'ORDER_NOT_FOUND' || row.skipped === '1'
+    || (row.tries >= MAX_TRIES && Date.parse(now) - Date.parse(row.failing_since) >= MIN_FAILING_MS);
+}
+
+function skipOrder(ctx: Ctx, platform: Platform, shopId: string, summary: OrderSummary, baseline: boolean): void {
+  const db = ctx.db;
+  const target = [platform, shopId, summary.orderId] as const;
+  if (baseline) {
+    // Sold before the connection. Marked now, so it never moves stock, whenever and by whomever it is read later.
+    if (!stockBaselineExists(db, ...target)) insertMovement(ctx, ...target, '', 'baseline', 1, null, 0);
+  } else if (isUnchanged(db, platform, shopId, summary)) {
+    // A webhook stored the listed state in the meantime.
+    run(db, 'DELETE FROM unread_orders WHERE platform = ? AND shop_id = ? AND order_id = ?', ...target);
+    return;
+  }
+  const changes = run(db, `UPDATE unread_orders SET skipped = '1' WHERE platform = ? AND shop_id = ? AND order_id = ? AND skipped = '0'`, ...target);
+  if (changes) logActivity(ctx, 'error', `Pesanan ${summary.orderId} di ${platformLabel(platform)} (${shopId}) belum bisa dibaca dan dilewati dulu. Dicoba lagi otomatis.`);
+}
+
+/** Asks again for orders skipped earlier. It comes after everything else is stored, and never fails the run. */
+async function retryUnread(ctx: Ctx, platform: Platform, shopId: string, tried: Set<string>): Promise<void> {
+  const started = ctx.clock().getTime();
+  for (const orderId of unreadOrders(ctx.db, platform, shopId).filter((id) => !tried.has(id)).slice(0, MAX_RETRIES)) {
+    if (ctx.clock().getTime() - started >= RETRY_BUDGET_MS) break;
+    try {
+      const order = await ctx.api.getOrder(platform, shopId, orderId);
+      transaction(ctx.db, () => recordOrder(ctx, platform, shopId, order, false));
+    } catch (error) {
+      if (!(error instanceof CuanApiError || error instanceof CuanTransportError)) throw error;
+      noteUnread(ctx, platform, shopId, orderId, error, null);
+      if (isShopWide(error) || error instanceof CuanTransportError) break;
+    }
+  }
+  forgetUnread(ctx, platform, shopId);
+}
+
+/** Counts of single failures end after a day. A skipped order the shop has not listed for 30 days is given up, and the log says so. */
+function forgetUnread(ctx: Ctx, platform: Platform, shopId: string): void {
+  const before = (ms: number) => new Date(ctx.clock().getTime() - ms).toISOString();
+  run(ctx.db, "DELETE FROM unread_orders WHERE platform = ? AND shop_id = ? AND skipped = '0' AND tried_at < ?", platform, shopId, before(DAY_MS));
+  for (const { order_id: orderId } of all<{ order_id: string }>(ctx.db, `DELETE FROM unread_orders
+    WHERE platform = ? AND shop_id = ? AND skipped = '1' AND listed_at < ? AND tries >= ? RETURNING order_id`, platform, shopId, before(KEEP_UNREAD_MS), GIVE_UP_TRIES)) {
+    logActivity(ctx, 'error', `Pesanan ${orderId} di ${platformLabel(platform)} (${shopId}) tidak bisa dibaca selama 30 hari dan tidak dicoba lagi. Periksa stok barangnya.`);
+  }
+}
+
+/** A successful read settles an unread order, unless the shop already listed a newer state than the one that was read. */
+function settleUnread(ctx: Ctx, platform: Platform, shopId: string, order: Order): void {
+  const row = one<{ source_updated_at: string | null }>(ctx.db, 'SELECT source_updated_at FROM unread_orders WHERE platform = ? AND shop_id = ? AND order_id = ?',
+    platform, shopId, order.orderId);
+  if (!row) return;
+  if (row.source_updated_at && order.updatedAt && Date.parse(order.updatedAt) < Date.parse(row.source_updated_at)) {
+    run(ctx.db, 'UPDATE unread_orders SET tried_at = ? WHERE platform = ? AND shop_id = ? AND order_id = ?', nowIso(ctx), platform, shopId, order.orderId);
+  } else {
+    run(ctx.db, 'DELETE FROM unread_orders WHERE platform = ? AND shop_id = ? AND order_id = ?', platform, shopId, order.orderId);
+  }
 }
 
 function isUnchanged(db: Db, platform: Platform, shopId: string, summary: OrderSummary): boolean {
@@ -199,12 +303,14 @@ function isUnchanged(db: Db, platform: Platform, shopId: string, summary: OrderS
  */
 export function recordOrder(ctx: Ctx, platform: Platform, shopId: string, order: Order, baseline: boolean): boolean {
   const db = ctx.db;
+  settleUnread(ctx, platform, shopId, order);
   // Two reads of the same order can finish in either order. An older state never replaces a newer one.
   const prior = one<{ source_updated_at: string | null; status: string }>(db,
     'SELECT source_updated_at, status FROM orders WHERE platform = ? AND shop_id = ? AND order_id = ?', platform, shopId, order.orderId);
   if (prior?.source_updated_at && order.updatedAt && Date.parse(order.updatedAt) < Date.parse(prior.source_updated_at)) {
     return false;
   }
+  const first = baseline || (!prior && stockBaselineExists(db, platform, shopId, order.orderId)); // skipped by the first catch-up
   const { paymentMethod, cod } = order.platformData;
   const parcel = order.packages.find((p) => p.trackingNumber !== null) ?? order.packages[0];
   run(db, `INSERT INTO orders (platform, shop_id, order_id, status, platform_status, source_updated_at, created_at, synced_at,
@@ -243,11 +349,11 @@ export function recordOrder(ctx: Ctx, platform: Platform, shopId: string, order:
   const connectedAt = getSetting(db, `baseline_at:${platform}:${shopId}`);
   const old = !prior && connectedAt !== null && order.createdAt !== null && Date.parse(order.createdAt) < Date.parse(connectedAt);
   // Only a change seen here has a known moment. The status an old order already had is not a change.
-  if (prior ? prior.status !== order.status : !baseline && !old) {
+  if (prior ? prior.status !== order.status : !first && !old) {
     run(db, 'INSERT OR IGNORE INTO order_status_events (platform, shop_id, order_id, status, at) VALUES (?, ?, ?, ?, ?)',
       platform, shopId, order.orderId, order.status, order.updatedAt ?? nowIso(ctx));
   }
-  if (baseline || old) {
+  if (first || old) {
     if (!stockBaselineExists(db, platform, shopId, order.orderId)) insertMovement(ctx, platform, shopId, order.orderId, '', 'baseline', 1, null, 0);
     return true;
   }

@@ -1,6 +1,7 @@
 import { RefreshCwIcon } from "lucide-react"
 import { Link } from "react-router"
 
+import { UnreadOrders } from "@/components/shared/page"
 import { PANEL_LIST, PanelBody, PanelSection, PanelTitle } from "@/components/shared/workspace"
 import { ShopNameEditor } from "@/components/shops/shop-name"
 import { Button } from "@/components/ui/button"
@@ -60,6 +61,7 @@ function Load({ shop, what, label, sync }: { shop: Shop; what: "orders" | "produ
         <Button size="sm" variant="outline" disabled={running} aria-label={`Muat ulang ${label.toLowerCase()}`} onClick={() => write.mutate()}>{running ? <Spinner /> : <RefreshCwIcon />} Muat ulang</Button>
       </div>
       {sync.error ? <p role="alert" className="rounded-md bg-bad-soft px-3 py-2 text-[13px] text-bad"><strong className="font-semibold">Gagal dimuat.</strong> {sync.error.message}</p> : null}
+      {what === "orders" && shop.unreadOrders.length ? <p className="rounded-md bg-warn-soft px-3 py-2 text-[13px] text-warn"><UnreadOrders ids={shop.unreadOrders} platform={shop.platform} /></p> : null}
     </div>
   )
 }

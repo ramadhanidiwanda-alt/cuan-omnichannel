@@ -2,7 +2,7 @@ import { getSetting, one, setSetting, transaction, type Db } from '../db.ts';
 import { CuanApiError, isShopWide } from '../cuan/api.ts';
 import type { Order, OrderSummary, Platform } from '../cuan/types.ts';
 import { logActivity, platformLabel, type Ctx } from './context.ts';
-import { getSyncState, recordOrder, shopCaps, withScope, type SyncOutcome } from './sync.ts';
+import { getSyncState, MAX_TRIES, recordOrder, shopCaps, unreadOrders, withScope, type SyncOutcome } from './sync.ts';
 
 const DAY_MS = 24 * 3600 * 1000;
 const WIB_MS = 7 * 3600 * 1000;
@@ -11,7 +11,6 @@ const WINDOW_DAYS = 14;    // API allows at most 15 days per order query
 const BASELINE_DAYS = 14;  // what the first catch-up reads
 const MAX_DETAILS = 200;   // per run, so the load leaves room in the organisation's quota per minute
 const MAX_LISTS = 300;
-const MAX_TRIES = 3;       // runs that ask for one order the platform cannot answer, before the load goes on without it
 
 /** How far the load came. Everything updated between `to` and `start` is stored; `cursor` is the next page before `to`.
  * `tries` counts the failed reads of orders on this page. */
@@ -62,8 +61,9 @@ export async function loadHistory(ctx: Ctx, platform: Platform, shopId: string):
       const orders: Order[] = [];
       let full = false;
       let failure: unknown = null;
+      const unread = new Set(unreadOrders(db, platform, shopId)); // the catch-up keeps trying these
       for (const summary of page.orders) {
-        if (isStored(db, platform, shopId, summary) || (progress.tries?.[summary.orderId] ?? 0) >= MAX_TRIES) continue;
+        if (isStored(db, platform, shopId, summary) || unread.has(summary.orderId) || (progress.tries?.[summary.orderId] ?? 0) >= MAX_TRIES) continue;
         if (details >= MAX_DETAILS) { full = true; break; }
         details++;
         try {

@@ -34,6 +34,12 @@ function tasksOf(data: HomeData, sendOn: boolean): Task[] {
     })
   }
   for (const s of orderShops) {
+    if (s.unreadOrders.length) tasks.push({
+      key: `unread-${shopKey(s)}`, bad: true, count: s.unreadOrders.length, title: `Pesanan ${shortShopName(s, data.shops)} belum bisa dibaca`,
+      note: `Dicoba lagi otomatis. Sementara itu, lihat langsung di ${PLATFORM[s.platform]}.`, to: `/toko?toko=${encodeURIComponent(shopKey(s))}`,
+    })
+  }
+  for (const s of orderShops) {
     if (s.due.h6) tasks.push({
       key: `h6-${shopKey(s)}`, count: s.due.h6, title: `Pesanan ${shortShopName(s, data.shops)} harus dikirim dalam 6 jam`,
       note: "Kerjakan sebelum pesanan lain.", to: orders(s, "h6"),

@@ -14,7 +14,7 @@ export interface SyncState {
 }
 export interface ShopRef { platform: Platform; shopId: string }
 /** GET /api/shops */
-export interface Shop extends ShopRef { name: string | null; caps: Capability[]; orders: SyncState; products: SyncState; /** Product variants read so far. */ variants: number }
+export interface Shop extends ShopRef { name: string | null; caps: Capability[]; orders: SyncState; /** IDs of orders the shop listed but could not give; tried again in every load. */ unreadOrders: string[]; products: SyncState; /** Product variants read so far. */ variants: number }
 export interface ShopsData { shops: Shop[]; webhook: "on" | "missing" | "off"; loading: boolean }
 
 /** GET /api/session */
@@ -66,6 +66,8 @@ export interface OrdersData {
   pageSize: number
   caps: Capability[]
   sync: SyncState
+  /** As in Shop. */
+  unreadOrders: string[]
   orders: OrderRow[]
 }
 

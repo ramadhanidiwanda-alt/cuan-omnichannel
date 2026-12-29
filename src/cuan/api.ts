@@ -85,7 +85,7 @@ export class CuanTransportError extends Error {
 
 /** An answer about the key, the shop or the quota. It would be the same for every other order. */
 export function isShopWide(error: unknown): boolean {
-  return error instanceof CuanApiError && [0, 401, 403, 409, 429, 503].includes(error.status);
+  return error instanceof CuanApiError && ([0, 401, 403, 409, 429, 503].includes(error.status) || error.code === 'SHOP_NOT_FOUND');
 }
 
 export const CAPABILITY_LABEL: Record<Capability, string> = {

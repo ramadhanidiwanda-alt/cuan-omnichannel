@@ -48,6 +48,22 @@ CREATE TABLE IF NOT EXISTS sync_state (
   last_ok_at TEXT,
   error_code TEXT
 );
+-- Orders the shop listed but did not give. tries counts failed reads; skipped = '1' once the catch-up went on without the
+-- order, and it is then tried again in every run. source_updated_at is the state the shop listed: only a read that is at least
+-- that new settles the row.
+CREATE TABLE IF NOT EXISTS unread_orders (
+  platform TEXT NOT NULL,
+  shop_id TEXT NOT NULL,
+  order_id TEXT NOT NULL,
+  tries INTEGER NOT NULL,
+  skipped TEXT NOT NULL DEFAULT '0',
+  error_code TEXT NOT NULL,
+  source_updated_at TEXT,
+  failing_since TEXT NOT NULL,
+  tried_at TEXT NOT NULL,
+  listed_at TEXT NOT NULL,
+  PRIMARY KEY (platform, shop_id, order_id)
+);
 CREATE TABLE IF NOT EXISTS skus (
   id INTEGER PRIMARY KEY,
   sku TEXT NOT NULL UNIQUE,

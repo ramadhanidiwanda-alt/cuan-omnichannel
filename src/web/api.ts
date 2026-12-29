@@ -15,7 +15,7 @@ import {
 } from '../domain/outbox.ts';
 import {
   connectShops, getSyncState, handleWebhookEvent, listShops, refreshOrder, scopeOrders, scopeProducts, shopCaps, syncOrders,
-  syncProducts, webhookSecret,
+  syncProducts, unreadOrders, webhookSecret,
 } from '../domain/sync.ts';
 import { syncAffiliate } from '../domain/affiliate-sync.ts';
 import { addExpense, costsData, removeExpense, removeSkuCost, setFeeRate, setSkuCost } from '../domain/costs.ts';
@@ -138,6 +138,7 @@ function shopViews(ctx: Ctx) {
     name: s.label,
     caps: s.capabilities.split(',').filter(Boolean),
     orders: syncView(ctx, scopeOrders(s.platform, s.shop_id)),
+    unreadOrders: unreadOrders(ctx.db, s.platform, s.shop_id),
     products: syncView(ctx, scopeProducts(s.platform, s.shop_id)),
     variants: one<{ n: number }>(ctx.db, 'SELECT COUNT(*) AS n FROM variants WHERE platform = ? AND shop_id = ?', s.platform, s.shop_id)?.n ?? 0,
   }));
@@ -193,6 +194,7 @@ function orders(ctx: Ctx, platform: Platform, shopId: string, query: URLSearchPa
     counts, total, page, pageSize: PAGE_SIZE,
     caps: [...shopCaps(ctx.db, platform, shopId)],
     sync: syncView(ctx, scopeOrders(platform, shopId)),
+    unreadOrders: unreadOrders(ctx.db, platform, shopId),
     orders: rows.map((row) => ({
       ...orderView(row),
       items: all<{ name: string; sku: string | null; quantity: number }>(ctx.db,

@@ -40,7 +40,7 @@ function known(data: FinanceReport, costs: CostsData | undefined) {
   const goods = c.salesTotal === 0 || c.salesWithCost > 0
   const fees = c.feesActual + c.feesEstimated > 0 || c.feesUnknown === 0
   const exact = c.salesWithCost >= c.salesTotal && c.feesEstimated === 0 && c.feesUnknown === 0 && c.unsettled === 0 && data.expensesLeftOut === 0 && backdated === 0
-    && data.quality.ordersWithoutPrice === 0 && data.quality.otherCurrency === 0 && isKnownDay(data.period.from, data.quality)
+    && data.quality.ordersWithoutPrice === 0 && data.quality.otherCurrency === 0 && data.quality.unreadOrders === 0 && isKnownDay(data.period.from, data.quality)
   return { goods, fees, backdated, exact }
 }
 type Known = ReturnType<typeof known>

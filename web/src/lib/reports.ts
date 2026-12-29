@@ -21,6 +21,8 @@ export interface Quality {
   /** Orders in the period with at least one item without a stored price. Those items are not in the sales. */
   ordersWithoutPrice: number
   otherCurrency: number
+  /** Orders of the chosen shops that could not be read, whatever the period: their date is not known. */
+  unreadOrders: number
   /** First WIB day with complete order data for the chosen shops, or null while no order was read. */
   dataFrom: string | null
   /** The load of older orders, over the chosen shops. */
